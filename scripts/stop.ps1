@@ -1,0 +1,1 @@
+$root=Split-Path $PSScriptRoot -Parent;$p=Join-Path $root 'logs\processes.json';if(Test-Path $p){(Get-Content $p|ConvertFrom-Json).psobject.Properties.Value|ForEach-Object{if($_ -is [int]){Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue}};Remove-Item $p -Force};Write-Host 'Alteris processes stopped.'

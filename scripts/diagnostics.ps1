@@ -1,0 +1,1 @@
+$ErrorActionPreference='Continue';Write-Host '=== Alteris diagnostics ===';Get-Command py,npm,ollama,ffmpeg|Format-Table Name,Source -AutoSize;nvidia-smi 2>&1;try{Invoke-RestMethod http://127.0.0.1:8000/api/v1/diagnostics|ConvertTo-Json -Depth 6}catch{Write-Warning 'Backend is not running; start it for live diagnostics.'}

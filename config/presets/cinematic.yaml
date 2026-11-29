@@ -1,0 +1,3 @@
+mode: cinematic
+tts_model: Qwen3-TTS-1.7B-Base
+unreal: {enabled: true, quality: cinematic, target_fps: 30}

@@ -1,0 +1,7 @@
+target:
+  gpu: "NVIDIA RTX 5090 / Blackwell (sm_120)"
+  python: ">=3.11 <3.14"
+  pytorch: "Install the then-current official CUDA 12.8+ Windows wheel; validate torch.cuda.get_device_capability() == (12, 0)."
+  ctranslate2: "Use the faster-whisper release instructions matching its CUDA/cuDNN requirements; do not guess DLL versions."
+unreal:
+  status: "Plugin/API versions must be selected against NVIDIA ACE's current supported UE version during target setup."

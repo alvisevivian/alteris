@@ -1,0 +1,4 @@
+network: {host: 127.0.0.1, api_port: 8000, ui_port: 3000}
+privacy: {lan_enabled: false, diagnostics_include_content: false}
+conversation: {barge_in_enabled: false, max_history_messages: 24}
+paths: {data: ../data, models: ../models, logs: ../logs}

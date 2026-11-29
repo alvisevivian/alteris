@@ -1,0 +1,1 @@
+export function Call({mode}:{mode:string}){return <section className="call"><div className="call-grid"/><div className="replica">AI REPLICA<br/><small>{mode === 'Voice' ? 'Video intentionally disabled' : 'Unreal/Pixel Streaming readiness required'}</small></div><p className="disclosure">This is an AI digital replica. Use only with explicit authorization.</p></section>}

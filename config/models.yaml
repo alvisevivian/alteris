@@ -1,0 +1,6 @@
+llm:
+  runtime: ollama
+  model: qwen3:8b
+  note: "Confirm the exact current Ollama tag with `ollama search qwen3` before pulling; tags change."
+stt: {model: large-v3-turbo, engine: faster-whisper, device: cuda, compute_type: float16}
+tts: {hq: Qwen3-TTS-1.7B-Base, fast: Qwen3-TTS-0.6B-Base, status: adapter_pending_verified_release_api}

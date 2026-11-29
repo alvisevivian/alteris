@@ -1,0 +1,1 @@
+param([Parameter(Mandatory=$true)][string]$UnrealEngineRoot);$ubt=Join-Path $UnrealEngineRoot 'Engine\Build\BatchFiles\Build.bat';if(-not(Test-Path $ubt)){throw 'Unreal Engine root is invalid.'};& $ubt 'AlterisEditor' 'Win64' 'Development' (Join-Path (Split-Path $PSScriptRoot -Parent) 'unreal\Alteris.uproject')

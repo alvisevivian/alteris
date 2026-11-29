@@ -1,1 +1,19 @@
-# Alteris repository initialized; full project commit follows.
+.env
+.venv/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+*.pyc
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+logs/*
+!logs/.gitkeep
+unreal/Binaries/
+unreal/Intermediate/
+unreal/Saved/
+unreal/Content/
+*.uasset
+*.umap

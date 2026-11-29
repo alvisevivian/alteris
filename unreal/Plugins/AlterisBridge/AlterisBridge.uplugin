@@ -1,0 +1,1 @@
+{"FileVersion":3,"Version":1,"VersionName":"0.1.0","FriendlyName":"Alteris Bridge","Description":"A narrow, local-only bridge contract for prepared speech clips and shared session timelines.","Category":"Alteris","Modules":[{"Name":"AlterisBridge","Type":"Runtime","LoadingPhase":"Default"}]}
