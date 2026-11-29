@@ -7,6 +7,7 @@ from app.engines.llm.ollama import OllamaEngine
 def speech_chunks(text: str) -> list[str]:
     """Conservative sentence splitter used for progressive *segment* TTS, not audio streaming."""
     clean = re.sub(r"```.*?```", " code omitted ", text, flags=re.S)
+    clean = " ".join(clean.split())
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
 
 
