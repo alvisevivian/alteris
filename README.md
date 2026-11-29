@@ -35,7 +35,7 @@ Open `http://localhost:3000`. The backend is at `http://127.0.0.1:8000`; its hon
 
 ## Model and GPU policy
 
-The default is `qwen3:8b`, an 8B-class local Ollama candidate appropriate to start fitting alongside speech and rendering workloads. Before downloading, run `ollama search qwen3` and confirm the exact current tag; tags are not hard-coded as facts. Use `OLLAMA_MODEL` in `.env` to select another installed model.
+The default is `qwen3.5:9b`, a current 9B-class local Ollama candidate appropriate to start fitting alongside speech and rendering workloads. Before downloading, run `ollama search qwen3.5` and confirm the exact current tag; tags are not hard-coded as facts. Use `OLLAMA_MODEL` in `.env` to select another installed model.
 
 For RTX 5090/Blackwell, install a current official PyTorch CUDA 12.8-or-newer Windows build, then validate `torch.cuda.get_device_capability()` reports `(12, 0)`. Follow the **current** faster-whisper/CTranslate2 CUDA and cuDNN instructions rather than copying a guessed DLL set. See [Windows setup](docs/WINDOWS_SETUP.md).
 

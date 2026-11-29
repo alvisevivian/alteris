@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("../data")
     database_url: str = "sqlite+aiosqlite:///../data/alteris.db"
     ollama_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:8b"
+    ollama_model: str = "qwen3.5:9b"
     allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     animation_bridge_url: str = "http://127.0.0.1:8088"
 
