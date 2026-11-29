@@ -11,7 +11,7 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: pytest
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     defaults: {run: {working-directory: frontend}}
     steps:
       - uses: actions/checkout@v4
@@ -19,3 +19,5 @@ jobs:
         with: {node-version: 22}
       - run: npm install
       - run: npm run build
+      - run: npm install --no-save playwright-core@1.56.1
+      - run: node tests/startup.mjs

@@ -1,2 +1,14 @@
-import {useEffect,useRef} from 'react';
-export function Startup({onDone, status}:{onDone:()=>void;status:string}){const canvas=useRef<HTMLCanvasElement>(null);useEffect(()=>{const c=canvas.current!,x=c.getContext('2d')!;let f=0,stop=false;const draw=()=>{if(stop)return;c.width=innerWidth;c.height=innerHeight;x.fillStyle='#090a0e';x.fillRect(0,0,c.width,c.height);x.font='11px ui-monospace';x.fillStyle='#bfc8dc';for(let y=0;y<c.height;y+=12)for(let q=0;q<c.width;q+=8){const d=Math.hypot(q-c.width/2,y-c.height*.43),face=d<Math.min(c.width,c.height)*.31; if(face&&Math.sin(q*.04+f*.04)>-.1)x.fillText('01#*+-'.at((q+y+f>>2)%6)!,q,y)}x.fillStyle='#edf2ff';x.font='600 16px ui-monospace';x.fillText('ALTERIS',32,c.height-52);x.fillStyle='#8994aa';x.fillText(status,32,c.height-28);f++;requestAnimationFrame(draw)};draw();return()=>{stop=true}},[status]);return <button className="startup" onClick={onDone} aria-label="Skip startup animation"><canvas ref={canvas}/><span>skip</span></button>}
+import { useEffect, useRef } from 'react';
+import { playIntro } from './renderer.js';
+
+export function Startup({ onDone }: { onDone: () => void }) {
+  const surface = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (surface.current) return playIntro(surface.current, onDone);
+  }, [onDone]);
+
+  return <canvas ref={surface} aria-label="Alteris startup" role="img" style={{
+    position: 'fixed', inset: 0, width: '100%', height: '100%',
+    zIndex: 10, backgroundColor: '#020711',
+  }} />;
+}
