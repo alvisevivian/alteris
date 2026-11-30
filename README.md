@@ -1,6 +1,10 @@
 <div align="center">
 
-# ALTERIS
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/alteris-title-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/alteris-title-light.gif">
+  <img alt="ALTERIS — animated blue ASCII wordmark" src="docs/assets/alteris-title-light.gif" width="100%">
+</picture>
 
 **A local-first conversational digital human platform.**
 
