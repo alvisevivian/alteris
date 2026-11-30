@@ -304,7 +304,6 @@ Export only sanitized diagnostics. Do not include conversation bodies, voice ref
 
 These are **targets, not measured results**. On the RTX 5090, measure cold and warm first LLM token, end-of-speech to transcript, first TTS sample, first presented frame, FPS, NVML VRAM, RAM and lip/audio offset using a clap or marker. Capture the mode, exact model tags, driver, CUDA, Unreal and plugin versions with each run.
 
----
 
 ## Privacy, licensing and scope
 
