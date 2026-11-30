@@ -310,13 +310,6 @@ Only create voice or face profiles with the individual's explicit authorization.
 
 Do not commit model weights, biometric recordings, MetaHuman or Epic assets, ACE/Audio2Face packages, tokens or secrets. Vendor licensing and distribution requirements apply. No RAG, personality imitation, barge-in or automatic model unloading is implemented in v0.1.0.
 
-### Original reference documents
-
-The information from the original documentation is consolidated above for convenient reading. The existing files remain available and unchanged.
-
-[Architecture](docs/ARCHITECTURE.md) · [Windows setup](docs/WINDOWS_SETUP.md) · [Voice cloning](docs/VOICE_CLONING.md) · [Face capture](docs/FACE_CAPTURE.md) · [Unreal setup](docs/UNREAL_SETUP.md) · [API](docs/API.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Performance](docs/PERFORMANCE.md)
-
----
 
 <div align="center">
 
