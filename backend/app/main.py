@@ -61,7 +61,9 @@ class PrivateAccess:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     data = (ROOT / "backend" / settings.data_dir).resolve()
-    configure_logging(Path(os.environ.get("ALTERIS_LOG_DIR", ROOT / "logs")))
+    logs_dir = Path(os.environ.get('ALTERIS_LOG_DIR', ROOT / 'logs')).resolve()
+    configure_logging(logs_dir)
+    app.state.logs_dir = logs_dir
     await Store(data / "alteris.db").initialize()
     app.state.data_dir, app.state.db_path = data, data / "alteris.db"
     app.state.models_dir = ROOT / "models"

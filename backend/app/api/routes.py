@@ -1,7 +1,9 @@
+import asyncio
 import importlib.metadata
 import platform
 import shutil
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 import psutil
@@ -9,7 +11,6 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, Field
 
 from app.api.workspace import get_settings
-from app.core.config import settings
 from app.engines.llm.ollama import OllamaEngine
 
 router = APIRouter()
@@ -41,7 +42,7 @@ def engine_status(request):
 @router.get("/health")
 async def health(request: Request):
     config = await get_settings(request)
-    llm = await OllamaEngine(settings.ollama_url, config.model).readiness()
+    llm = await OllamaEngine(config.ollama_url, config.model).readiness()
     local = engine_status(request)
     return {"status": "ready" if llm.get("ready") else "degraded", "llm": llm,
             "animation_bridge": await request.app.state.bridge.readiness(),
@@ -52,7 +53,8 @@ async def health(request: Request):
 @router.get("/models")
 async def models(request: Request):
     try:
-        installed = await request.app.state.llm.models()
+        config = await get_settings(request)
+        installed = await OllamaEngine(config.ollama_url, config.model).models()
     except httpx.HTTPError as error:
         raise HTTPException(503, "Ollama is unreachable.") from error
     return {"ollama": installed, **engine_status(request)}
@@ -82,6 +84,39 @@ async def diagnostics(request: Request):
             "cpu_percent": psutil.cpu_percent(), "gpu": gpu, "inference": state.last_inference,
             "stt_ms": state.last_stt, "tts": state.last_tts, "active_media_jobs": len(state.media_jobs),
             **engine_status(request), **{"health": await health(request)}}
+
+
+@router.get('/runtime/configuration')
+async def runtime_configuration(request: Request):
+    state = request.app.state
+    return {'origin': str(request.base_url).rstrip('/'), 'data_dir': str(state.data_dir),
+            'models_dir': str(state.models_dir), 'logs_dir': str(state.logs_dir),
+            'python': platform.python_version()}
+
+
+@router.get('/runtime/logs')
+async def runtime_logs(request: Request):
+    def tail(path: Path):
+        if not path.is_file():
+            return []
+        with path.open('rb') as file:
+            file.seek(max(0, path.stat().st_size - 32768))
+            return file.read(32768).decode('utf-8', errors='replace').splitlines()[-60:]
+
+    return await asyncio.to_thread(tail, request.app.state.logs_dir / 'backend.jsonl')
+
+
+@router.post('/runtime/unload', status_code=204)
+async def unload(request: Request):
+    state = request.app.state
+    if state.voice_slots.locked() or state.transcription_slots.locked() or state.active_conversations or state.media_jobs:
+        raise HTTPException(409, 'Wait for local inference and media preparation to finish.')
+    config = await get_settings(request)
+    await asyncio.gather(asyncio.to_thread(state.tts.unload), asyncio.to_thread(state.stt.unload))
+    try:
+        await OllamaEngine(config.ollama_url, config.model).unload()
+    except httpx.HTTPError as error:
+        raise HTTPException(503, 'Speech engines were unloaded, but Ollama did not confirm unloading the model.') from error
 
 
 class LegacyMessage(BaseModel):

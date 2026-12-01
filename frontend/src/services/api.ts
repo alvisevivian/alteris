@@ -1,4 +1,116 @@
-export type Health = {status:string;llm:{ready:boolean;required_model:string;error?:string};animation_bridge:{ready:boolean;error?:string}};
-const API=import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000/api/v1';
-export async function health():Promise<Health>{const r=await fetch(`${API}/health`);if(!r.ok)throw new Error(`API health failed (${r.status})`);return r.json()}
-export function conversationSocket(){return new WebSocket(`${API.replace(/^http/,'ws')}/ws/conversation`)}
+export type Health = {
+  status: string
+  llm: { ready: boolean; required_model: string; error?: string }
+  animation_bridge: { ready: boolean; error?: string }
+  speech_recognition: boolean
+  voice_cloning: boolean
+}
+export type ProfileData = {
+  name: string; language: string; description: string; personality: string; instructions: string
+  consent_voice: boolean; consent_likeness: boolean
+}
+export type Profile = ProfileData & {
+  id: string; voice_approved: boolean; face_approved: boolean; avatar_media_id: string | null
+  voice_media_id: string | null; face_media_id: string | null; voice_consent_at: string | null
+  face_consent_at: string | null; voice_approved_at: string | null; voice_preview_at: string | null
+  avatar_mesh_id: string | null; face_approved_at: string | null; voice_transcript: string | null
+}
+export type Preferences = {
+  theme: 'dark' | 'light' | 'system'; startup_animation: boolean; reduced_motion: boolean
+  mode: 'text' | 'voice' | 'performance' | 'cinematic'; model: string; temperature: number
+  ollama_url: string; keep_alive_minutes: number
+  context_length: number; max_tokens: number; instructions: string; speech_speed: number
+  output_volume: number; expression_intensity: number; noise_reduction: boolean; microphone: string; camera: string; allow_auto_send: boolean; automatic_speech_detection: boolean
+  avatar_fps: 0 | 24 | 30 | 60; avatar_resolution: 0 | 360 | 720 | 1080; avatar_brightness: number
+  head_motion: boolean; eye_motion: boolean; blinking: boolean; output_device: string
+}
+export type Thread = { id: string; title: string; created_at: string }
+export type Message = { id?: string; role: 'user' | 'assistant'; content: string }
+export type Media = {
+  id: string; filename: string; kind: string; stage: string; bytes: number; submitted: string
+  started: string | null; ended: string | null; error: string | null
+  details: {
+    frames?: string[]
+    frame_quality?: Record<string, { brightness: number; edge_detail: number; width: number; height: number; face_visibility?: number | null }>
+    audio?: { duration_seconds: number; clipped_percent: number; peak_dbfs: number; transcript?: string; transcription_warning?: string }
+  }
+}
+
+const API = import.meta.env.VITE_API_URL ?? '/api/v1'
+const root = new URL(API, window.location.href).href.replace(/\/$/, '')
+export const assetURL = (profile: string, asset: string) => root + '/profiles/' + profile + '/media/' + asset
+
+async function failure(response: Response) {
+  const data = await response.json().catch(() => null)
+  return new Error(typeof data?.detail === 'string' ? data.detail
+    : Array.isArray(data?.detail) ? data.detail.map((part: { loc: string[]; msg: string }) => part.loc.at(-1) + ': ' + part.msg).join(', ')
+      : 'Request failed (' + response.status + ').')
+}
+
+export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const form = body instanceof FormData
+  const response = await fetch(root + path, { method, signal, cache: 'no-store',
+    headers: body && !form ? { 'Content-Type': 'application/json' } : undefined,
+    body: form ? body : body ? JSON.stringify(body) : undefined })
+  if (!response.ok) throw await failure(response)
+  return response.status === 204 ? undefined as T : response.json()
+}
+
+export const health = () => request<Health>('/health')
+export const conversationSocket = () => new WebSocket(root.replace(/^http/, 'ws') + '/ws/conversation')
+
+export async function streamReply(id: string, body: object, signal: AbortSignal,
+  onEvent: (event: { type: string; text?: string; message?: string }) => void) {
+  const response = await fetch(root + '/conversations/' + id + '/stream', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  })
+  if (!response.ok) throw await failure(response)
+  if (!response.body) throw new Error('The response stream is unavailable.')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let completed = false
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      if (done && buffer.trim()) lines.push(buffer)
+      for (const line of lines.filter(Boolean)) {
+        const event = JSON.parse(line)
+        if (event.type === 'error') throw new Error(event.message)
+        if (event.type === 'complete') completed = true
+        onEvent(event)
+      }
+      if (done) break
+    }
+    if (!completed) throw new Error('The response ended before it was saved.')
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+export function upload(profile: string, file: File, progress: (loaded: number, total: number) => void) {
+  const xhr = new XMLHttpRequest()
+  const result = new Promise<Media>((resolve, reject) => {
+    xhr.open('POST', root + '/profiles/' + profile + '/media')
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = event => progress(event.loaded, event.lengthComputable ? event.total : 0)
+    xhr.onerror = () => reject(new Error('Upload lost its connection.'))
+    xhr.onabort = () => reject(new DOMException('Upload cancelled.', 'AbortError'))
+    xhr.onload = () => xhr.status === 202 ? resolve(xhr.response) : reject(new Error(xhr.response?.detail ?? 'Upload failed (' + xhr.status + ').'))
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+  return { result, abort: () => xhr.abort() }
+}
+
+export async function speech(profile: string, text: string, signal: AbortSignal) {
+  const response = await fetch(root + '/profiles/' + profile + '/speech', { method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+  if (!response.ok) throw await failure(response)
+  return response.blob()
+}

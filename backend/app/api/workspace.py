@@ -3,15 +3,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import aiosqlite
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from app.core.config import settings as environment
-from app.engines.llm.ollama import OllamaEngine
+from app.engines.llm.ollama import OllamaEngine, is_cloud
 
 router = APIRouter()
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -58,6 +59,8 @@ class Preferences(BaseModel):
     reduced_motion: bool = False
     mode: Literal["text", "voice", "performance", "cinematic"] = "text"
     model: str = Field(default=environment.ollama_model, min_length=1, max_length=150)
+    ollama_url: str = Field(default=environment.ollama_url, max_length=160, validate_default=True)
+    keep_alive_minutes: int = Field(default=5, ge=0, le=60)
     temperature: float = Field(default=0.7, ge=0, le=2)
     context_length: int = Field(default=8192, ge=1024, le=131072)
     max_tokens: int = Field(default=1024, ge=64, le=8192)
@@ -65,11 +68,38 @@ class Preferences(BaseModel):
     speech_speed: float = Field(default=1, ge=0.5, le=2)
     output_volume: float = Field(default=1, ge=0, le=1)
     expression_intensity: float = Field(default=0.5, ge=0, le=1)
+    avatar_fps: Literal[0, 24, 30, 60] = 0
+    avatar_resolution: Literal[0, 360, 720, 1080] = 0
+    head_motion: bool = True
+    eye_motion: bool = True
+    blinking: bool = True
+    avatar_brightness: float = Field(default=1, ge=.65, le=1.35)
+    output_device: str = Field(default='', max_length=256)
     noise_reduction: bool = True
     microphone: str = Field(default="", max_length=256)
     camera: str = Field(default="", max_length=256)
     allow_auto_send: bool = False
     automatic_speech_detection: bool = False
+
+    @field_validator('model')
+    @classmethod
+    def local_model(cls, name):
+        if is_cloud(name):
+            raise ValueError('Select a local model. Cloud inference is disabled in Alteris.')
+        return name
+
+    @field_validator('ollama_url')
+    @classmethod
+    def loopback_endpoint(cls, value):
+        try:
+            address = urlsplit(value.strip())
+            port = address.port
+        except ValueError as exc:
+            raise ValueError('Enter an Ollama URL on this computer.') from exc
+        if (address.scheme not in {'http', 'https'} or address.hostname not in {'localhost', '127.0.0.1', '::1'}
+                or address.username or address.password or address.path not in {'', '/'} or address.query or address.fragment or port == 0):
+            raise ValueError('Use a loopback Ollama URL, for example http://127.0.0.1:11434.')
+        return value.strip().rstrip('/')
 
 
 @router.get("/settings")
@@ -86,6 +116,14 @@ async def put_settings(request: Request, body: Preferences):
                          (body.model_dump_json(),))
         await db.commit()
     return body
+
+
+@router.delete('/settings')
+async def reset_settings(request: Request):
+    async with database(request) as db:
+        await db.execute('DELETE FROM preferences WHERE id=1')
+        await db.commit()
+    return Preferences()
 
 
 @router.get("/profiles")
@@ -256,9 +294,9 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
             messages.extend(reversed(selected))
             full = ""
             metrics = {}
-            engine = OllamaEngine(environment.ollama_url, config.model)
+            engine = OllamaEngine(config.ollama_url, config.model)
             async for data in engine.chat(messages, {"temperature": config.temperature, "num_ctx": config.context_length,
-                                                       "num_predict": config.max_tokens}):
+                                                       "num_predict": config.max_tokens}, config.keep_alive_minutes):
                 token = data.get("message", {}).get("content", "")
                 if token:
                     if not full:
@@ -286,7 +324,9 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
             import logging
 
             logging.getLogger(__name__).exception("Conversation failed")
-            yield event("error", message=exc.detail if isinstance(exc, HTTPException) else "Ollama could not complete the response. Check model and service readiness.")
+            message = exc.detail if isinstance(exc, HTTPException) else (
+                str(exc) if isinstance(exc, ValueError) else 'Ollama could not complete the response. Check model and service readiness.')
+            yield event('error', message=message)
         finally:
             active.discard(ident)
 

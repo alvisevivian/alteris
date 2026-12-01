@@ -6,317 +6,95 @@
   <img alt="ALTERIS — animated blue ASCII wordmark" src="docs/assets/alteris-title-light.gif" width="100%">
 </picture>
 
-**A local-first conversational digital human platform.**
+**A local conversational digital human workspace for Windows.**
 
-Local intelligence. Personalized voices. Real-time digital humans.
-
-![Platform](https://img.shields.io/badge/Platform-Windows-2563eb?style=flat-square)
-![Inference](https://img.shields.io/badge/Inference-Local-15803d?style=flat-square)
-![Target GPU](https://img.shields.io/badge/Target-RTX%205090-76b900?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Foundation%20implemented-d97706?style=flat-square)
-
-[Overview](#overview) · [Quick start](#quick-start) · [Architecture](#architecture) · [Profile studio](#profile-studio) · [Diagnostics](#diagnostics-and-troubleshooting)
+[Quick start](#quick-start) · [Profile Studio](#profile-studio) · [Architecture](#architecture) · [Validation](#validation) · [Hosting](#hosting)
 
 </div>
-
----
 
 ## Overview
 
-Alteris is designed to bring conversational AI, personalized voice synthesis and expressive 3D digital humans together in a single local Windows application. Conversations, profiles, voice references, model weights and diagnostic data remain on the target machine by default.
+Alteris combines local Ollama chat, Whisper speech recognition, Qwen3-TTS voice cloning and a browser-rendered facial mesh. The call workspace offers streaming text, conversation history, microphone and camera controls, and a collapsible conversation panel. Light, dark and system themes retain the original blue ASCII intro.
 
-> [!IMPORTANT]
-> **Current status — v0.1.0 foundation.** The text-chat path is implemented with real Ollama streaming. Speech-to-text requires target-PC configuration and validation. Qwen3-TTS voice cloning, NVIDIA Audio2Face/ACE, MetaHuman and Pixel Streaming are not yet fully integrated. The application reports actual component readiness rather than simulating successful operation.
-
-### Implementation status
-
-| Component | Available in this repository | Remaining work |
-| :--- | :--- | :--- |
-| Local intelligence | FastAPI WebSocket orchestration and real Ollama streaming | Install Ollama and pull a compatible model |
-| Profile studio | SQLite persistence, consent gate and local audio upload | Real voice preview and approval integration |
-| Speech recognition | Lazy faster-whisper adapter with VAD flag | Compatible CUDA/cuDNN installation and audio validation |
-| Voice synthesis | Sentence segmentation and Qwen-TTS integration boundary | Pin official Qwen3-TTS release, implement adapter and download weights |
-| Digital human | Unreal project and AlterisBridge plugin scaffold | MetaHuman, ACE/A2F integration and Pixel Streaming |
-| User interface | Responsive local web UI, startup glyph animation and readiness state | Live Pixel Streaming video surface |
-| Operations | Windows setup, start, stop, diagnostics scripts and CI | Validate on target hardware |
-
-### Experience modes
-
-| Mode | Intended behavior |
-| :--- | :--- |
-| **Cinematic** | Planned high-quality Unreal/MetaHuman rendering and HQ voice synthesis |
-| **Performance** | Planned lower-cost Unreal rendering and faster voice synthesis |
-| **Voice** | No Unreal rendering; preserves GPU headroom once TTS is validated |
-| **Text** | Text conversation when speech or rendering is unavailable; requires a working LLM |
-
----
+Text-only skips speech and avatar rendering. Voice-only plays cloned speech during calls. Performance renders an approved avatar at a target of 30 FPS. Cinematic uses the same facial model at higher browser pixel density and up to 60 FPS. Both visual modes can play an approved voice. The interface displays observed FPS, which depends on the client and viewport. Avatar settings include FPS, resolution, lighting and motion controls.
 
 ## Quick start
 
-### 01 / Prerequisites
+Use Windows 11, Python 3.12, a current Node.js LTS and a running Ollama service. Install the NVIDIA driver for CUDA 12.8 and an NVIDIA GPU supported by the pinned PyTorch build. The RTX 5090 with 32 GB VRAM and 64 GB system RAM is the tested configuration. Initial setup needs network access and enough disk space for the CUDA runtime, weights and Ollama models. The runtime works without paid AI API credentials.
 
-The target machine is Windows with an NVIDIA RTX 5090 (32 GB VRAM) and 64 GB RAM. These are development targets, not verified minimum requirements.
-
-Install the following official software before running setup.
-
-| Software | Purpose | Official download |
-| :--- | :--- | :--- |
-| Git for Windows | Clone and update the repository | [Download](https://git-scm.com/download/win) |
-| Python 3.12 or 3.11 | Backend and AI environments; include the Python Launcher | [Download](https://www.python.org/downloads/windows/) |
-| Node.js LTS | Frontend and npm dependencies | [Download](https://nodejs.org/) |
-| Ollama | Local LLM runtime | [Download](https://ollama.com/download/windows) |
-| NVIDIA driver | GPU support | [Download](https://www.nvidia.com/Download/index.aspx) |
-| FFmpeg | Audio utilities | [Download](https://ffmpeg.org/download.html) |
-
-For the separate 3D integration, install [Epic Games Launcher / Unreal Engine](https://www.unrealengine.com/download), [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) and the appropriate [NVIDIA ACE / Audio2Face](https://developer.nvidia.com/ace) components. See [Unreal Engine integration](#unreal-engine-integration) before choosing versions.
-
-Open PowerShell and check your environment:
+From the checkout in PowerShell:
 
 ```powershell
-git --version
-py -3.12 --version
-node --version
-npm --version
-ollama --version
-ffmpeg -version
-nvidia-smi
-```
-
-If using Python 3.11, substitute `py -3.11 --version`. Reopen PowerShell after installing missing tools.
-
-### 02 / Clone and install
-
-```powershell
-cd $HOME
-git clone https://github.com/alvisevivian/alteris.git
-cd alteris
-Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup.ps1
-```
-
-GitHub authentication may be required because the repository is private. The repeatable setup script creates a project-local Python environment, installs backend and frontend dependencies, and prepares local data directories.
-
-It intentionally does not install GPU drivers, CUDA, Unreal or ACE automatically: these vendor-managed components are version-sensitive and may require licensing or sign-in.
-
-### 03 / Download the language model
-
-Start Ollama if it is not already running. The default candidate is `qwen3.5:9b`. Confirm the exact model tag in the [Ollama model library](https://ollama.com/library) before downloading.
-
-```powershell
 .\scripts\download-models.ps1
-ollama list
-.\scripts\diagnostics.ps1
+.\scripts\start.ps1 -App
 ```
 
-The download script currently handles the Ollama model only. STT and TTS weights require the separate compatibility and integration steps below. To select a different installed LLM, set `OLLAMA_MODEL` in your local `.env` and use the matching tag with `download-models.ps1 -OllamaModel '<model-tag>'`.
+Alteris opens on `http://127.0.0.1:8010`. Use `-NoBrowser` to run it without opening a browser, `-SkipBuild` to reuse an up-to-date frontend, or `-Port` to pick a free port. The production server delivers the frontend and API on one origin. For development, run `.\scripts\start-development.ps1` and open port 3010. The backend runs on port 8011 by default and uses a separate development database. Stop the instance with `.\scripts\stop.ps1 -Port 8010` or `.\scripts\stop.ps1 -Port 3010` for development.
 
-A backend-not-running warning from diagnostics before startup is expected.
+The first setup pins Windows CUDA PyTorch, Whisper, Qwen3-TTS and MediaPipe. The download script verifies model files against pinned versions and known digests. It reuses complete verified weights. These are the installed model sizes on the validation machine:
 
-### 04 / Launch Alteris
+| Model | Purpose | Size (decimal) |
+| --- | --- | ---: |
+| `qwen3.5:9b` Q4_K_M | Ollama conversation | 6.55 GB |
+| Whisper Small | Speech recognition | 486.2 MB |
+| Qwen3-TTS 12Hz 0.6B Base | Authorized voice cloning | 2.52 GB |
+| MediaPipe Face Landmarker float16/1 | Facial geometry | 3.76 MB |
+| `smollm2:135m` | Ollama download validation, optional | 270.9 MB |
 
-Choose **one** of the following commands.
+Use **Settings → Models** to download, retry or remove optional Ollama tags. Progress shows transferred bytes and the current layer’s known size. Ollama verifies the model before Alteris reports it as ready. The pinned Whisper, Qwen and Face Landmarker packages are installed by the download script.
 
-| Launch mode | PowerShell command |
-| :--- | :--- |
-| Dedicated Microsoft Edge app window | ` .\scripts\start.ps1 -App ` |
-| Default browser | ` .\scripts\start.ps1 ` |
-| Start services without opening a browser | ` .\scripts\start.ps1 -NoBrowser ` |
+## Profile Studio
 
-The dedicated window and browser use the same local UI.
+1. Create a profile and enter the preferred language, speaking style and system instructions. Record consent for each likeness or voice you have permission to reproduce.
+2. Upload images, audio or video in **References**, or record using the browser’s local microphone and camera. A single video can supply both a voice reference and facial frames. The Studio shows upload bytes, file preparation stages, and actual quality readings. Pick a voice reference and an image independently. A profile picture is optional and separate from the reconstructed face.
+3. In **Voice**, confirm or correct the transcript, generate a sample and listen. Approve the voice if it is suitable. A new reference or generated preview requires fresh approval.
+4. In **Avatar**, choose a front-facing reference with one visible face and generate the mesh. Preview movement and approve the result. Select Performance or Cinematic in **Settings → General** to show the avatar during a call.
+5. Start a call and use the microphone to record a turn. Speech is transcribed locally. By default, review it in the composer before sending. Audio settings can submit the transcript automatically and end an active turn when speech stops. The microphone check records a disposable sample you can play before the call.
 
-| Service | Address |
-| :--- | :--- |
-| Alteris web app | [localhost:3000](http://localhost:3000) |
-| Backend | [127.0.0.1:8000](http://127.0.0.1:8000) |
-| Readiness API | [127.0.0.1:8000/api/v1/health](http://127.0.0.1:8000/api/v1/health) |
-
-The blue ASCII eye blinks twice, pulls back to reveal the android, then dissolves into the ALTERIS title and dashboard. Reduced-motion users see a brief title instead.
-
-### 05 / Stop and restart
-
-The startup script records child process IDs in ignored logs. To stop the application:
-
-```powershell
-.\scripts\stop.ps1
-```
-
-For later sessions, open PowerShell in the cloned repository and run the preferred start command again.
-
----
+Profiles, preferences, conversations, prepared references, voice previews and mesh assets persist under the local data directory. Duplicating a profile copies its text configuration. It requires fresh consent and media for the duplicate. Deleting a profile deletes its conversations and Studio assets.
 
 ## Architecture
 
-### Implemented text path and intended speech/video pipeline
+React and Vite serve a same-origin application through FastAPI. SQLite stores profiles, preferences, history and job states. PyAV uses FFmpeg libraries to decode and extract media. Whisper preprocesses and transcribes locally. Ollama streams assistant text to the browser. The browser requests cloned audio in sentence-sized segments, plays it locally and drives the WebGL avatar from the playback signal. MediaPipe derives a personalized face mesh and depth estimate from the selected reference, and WebGL applies local deformation and renders the texture.
 
-```mermaid
-flowchart TD
-    UI["React / Vite"] -->|"WebSocket"| API["FastAPI session orchestrator"]
-    API --> LLM["Ollama · local LLM"]
-    LLM --> API
-    API -->|"State and token events"| UI
-    API --> DB[("SQLite · profiles and conversations")]
-    MIC["Microphone"] -.-> STT["VAD / Speech-to-text"]
-    STT -.-> API
-    API -.-> TTS["Qwen3-TTS · audio clips"]
-    TTS -.-> A2F["NVIDIA ACE / Audio2Face"]
-    A2F -.-> UE["Unreal Engine · MetaHuman"]
-    UE -.-> PS["Pixel Streaming"]
-    PS -.-> UI
-```
+Qwen3-TTS uses the original project's voice-clone model and an NVIDIA CUDA build of PyTorch. The Face Landmarker is Google's MediaPipe model. Face reconstruction runs locally on CPU and animation runs in the client browser. The optional pre-existing Unreal bridge is independent of the WebGL path.
 
-Solid connections show the implemented text and persistence architecture. Dashed connections show the intended speech and video integration path, which requires further implementation or validation.
+- [Qwen3-TTS source and technical documentation](https://github.com/QwenLM/Qwen3-TTS)
+- [faster-whisper implementation](https://github.com/SYSTRAN/faster-whisper)
+- [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker)
+- [Ollama model API](https://docs.ollama.com/api/pull)
 
-The orchestrator emits state, token, speech-segment and completion events. Speech segments are text units, not native streamed audio. The planned speech/video path passes a common session and timeline identifier downstream so audio and facial animation can be synchronized. Each link is isolated to allow degradation to the prior usable mode.
+## Validation
 
-SQLite stores profiles, conversations and messages. Audio and profile data live under ignored `data/`. FastAPI reports independent readiness for Ollama and the local Unreal animation bridge. No fabricated animation server is included.
+Measured on the RTX 5090 running driver 621.24 with PyTorch 2.8.0+cu128. These are spot measurements with synthetic media, not throughput guarantees:
 
-### Model and GPU configuration
+| Operation | Measured result |
+| --- | --- |
+| CUDA smoke test | BF16 matrix multiplication on device capability 12.0 |
+| Whisper Small, 6.31 s reference | 18.65 s cold, 187 ms warm on CUDA |
+| Qwen3-TTS CUDA, cold | 2.48 s audio in 24.00 s |
+| Qwen3-TTS CUDA, warm | 2.16 s audio in 3.53 s, 1.64× real-time factor |
+| Mesh from synthetic 512 px frame | 486 vertices, 962 triangles in 43 ms |
+| Edge avatar in Performance mode | 30 measured FPS |
+| Browser send to first cloned audio | 12.68 s on one fresh-server test |
+| Ollama single short reply | 3.50 s first token, 3.55 s total, 163.12 tokens/s evaluation |
 
-| Layer | Technology |
-| :--- | :--- |
-| Language model | Ollama · configurable 9B-class candidate |
-| Speech recognition | faster-whisper / CTranslate2 with VAD |
-| Voice cloning | Qwen3-TTS · intended integration |
-| Facial animation | NVIDIA ACE / Audio2Face · intended integration |
-| Rendering | Unreal Engine / MetaHuman · intended integration |
-| Frontend | React / Vite |
-| Backend and persistence | FastAPI / SQLite |
+`pytest` checks profile/settings persistence, deletion, and private access. `npm test` exercises the ASCII startup and reduced-motion behavior in Edge. The synthetic live test exercised browser camera and microphone streams, real Whisper transcription, streaming replies, actual Qwen playback and interruption, and a 390 px layout. The local API test also exercised audio, PNG and MKV uploads, face frame and audio extraction, voice and avatar approval, and persisted chat. WebKit iPhone emulation passed the mobile layout, settings, call controls and WebGL avatar. Physical iPhone Safari through the public tunnel and every advertised media format still need independent validation.
 
-#### Blackwell compatibility
+The facial engine is a front-facing textured mesh with estimated depth. It supports blinking, eye and head motion, and audio-driven mouth animation. It does not reconstruct the back of a head or infer phoneme-specific visemes. It is not a photorealistic multi-view Gaussian or MetaHuman reconstruction. Voice uses one selected reference and segment synthesis. Longer segments can arrive slower than playback. The microphone uses a manually started turn with an optional silence cutoff.
 
-For RTX 5090, use an official [PyTorch](https://pytorch.org/get-started/locally/) Windows CUDA wheel explicitly supporting Blackwell (CUDA 12.8 or newer is expected for sm_120). Use the official installation selector for the exact command and run it in the appropriate project Python environment.
+## Hosting
 
-Validate the installed build from the repository root:
+The default server binds to loopback and denies requests addressed to other hostnames. The production launcher can be started on port 8000 after the existing origin service has been intentionally removed from that port. The existing tunnel can retain its current route when it preserves the public Host header. Remote mode requires the exact public hostname in `ALTERIS_REMOTE_HOST`, a unique secret of at least 20 characters in `ALTERIS_REMOTE_PASSWORD` in the server process environment, and verified end-to-end HTTPS. HTTP authentication uses username `alteris`. Keep the secret outside the repository. Accounts for multiple independent users and public replica creation are outside this single-user setup.
 
-```powershell
-.\.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0), torch.cuda.get_device_capability())"
-```
-
-The expected GPU capability is `(12, 0)`. Install faster-whisper in the same compatible environment and consult the [faster-whisper documentation](https://github.com/SYSTRAN/faster-whisper) and [CTranslate2 installation guide](https://opennmt.net/CTranslate2/installation.html) for the matching CUDA and cuDNN package requirements. PyTorch compatibility alone does not establish CTranslate2 compatibility.
-
-Use the current official requirements rather than installing an arbitrary combination of DLLs. Speech recognition still needs a real audio test on the target PC.
-
----
-
-## Profile studio
-
-Create separate profiles for authorized individuals. Keep consent records and approvals with each profile. Voice-only profiles remain valid.
-
-### Voice capture and cloning
-
-1. Obtain explicit permission to reproduce the person's voice.
-2. Record 2–5 minutes of clean mono WAV or FLAC audio in a quiet room. Use a consistent microphone and avoid clipping.
-3. Create a profile with consent, upload the reference and its transcript, and inspect the locally stored result.
-4. Once the TTS adapter is implemented, generate sample speech, compare it with the original and approve only a satisfactory result.
-
-The intended first workflow uses **zero-shot conditioning**, not model training.
-
-> [!NOTE]
-> The Qwen3-TTS adapter is intentionally disabled until the exact [official Qwen3-TTS release](https://github.com/QwenLM/Qwen3-TTS) and API are confirmed on the target PC. Pin that release, implement the documented `QwenTTSEngine.synthesize` call and validate generated previews before marking a profile voice-approved. Uploading reference audio alone does not clone a voice.
-
-### Face capture and likeness approval
-
-1. Obtain explicit permission to reproduce the person's likeness.
-2. Capture the face with [Live Link Face](https://apps.apple.com/app/live-link-face/id1495370836) and the MetaHuman Identity workflow. Use even lighting, a neutral expression and an unobstructed face.
-3. Create or import the MetaHuman Identity and the approved MetaHuman in Unreal Engine.
-4. Preview the front, left and right angles and test facial rig response.
-5. Approve the likeness and save the licensed asset outside Git.
-
-Epic account access, iPhone capture, likeness approval and MetaHuman asset import are manual steps. The existing browser application cannot perform them automatically.
-
-## Unreal Engine integration
-
-> [!IMPORTANT]
-> The included AlterisBridge module is a narrow plugin scaffold. The actual ACE audio endpoint, facial animation pipeline and browser video surface still need implementation and validation. Installing the vendor tools alone will not enable an animated avatar.
-
-Choose an Unreal Engine version supported by the installed NVIDIA ACE/Audio2Face integration, then:
-
-1. Open `unreal/Alteris.uproject` in that Unreal version.
-2. Install the matching vendor-distributed ACE/Audio2Face plugins manually.
-3. Add the licensed MetaHuman to `/Game` and create `/Game/Maps/AlterisStage`.
-4. Build the project using the script below, replacing the example path with the actual installation directory.
-
-```powershell
-.\scripts\build-unreal.ps1 -UnrealEngineRoot 'C:\Program Files\Epic Games\UE_5.x'
-```
-
-For the remaining bridge integration, bind an endpoint that receives generated clip URLs with `session_id` and `timeline_ms`, routes audio into the ACE/A2F graph, and validates blendshape output. Follow the [official Unreal Pixel Streaming documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-in-unreal-engine) for the selected Unreal version. Record actual FPS and audio/video offset.
-
-The repository does not include proprietary ACE implementations or licensed MetaHuman assets.
-
----
-
-## API reference
-
-All endpoints are localhost-bound by the shipped scripts.
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| GET | `/api/v1/health` | Actual Ollama and animation bridge readiness |
-| GET | `/api/v1/diagnostics` | Host, RAM, NVML GPU (when available), LLM and bridge status |
-| GET / POST | `/api/v1/profiles` | Profile metadata; consent required for creation |
-| POST | `/api/v1/profiles/{id}/voice-reference` | Local reference audio upload; not a voice preview |
-| WebSocket | `/api/v1/ws/conversation` | Conversation input and streaming events |
-
-The conversation WebSocket accepts `{prompt, history}` and emits `state`, `token`, `speech_segment`, `complete` and `error` events.
+Before changing the origin, validate unauthenticated access denial and authenticated HTML, HTTP streaming, microphone permissions and private media from a separate client. Plan a rollback to the old origin process. This development checkpoint has not replaced the existing Holodeck service.
 
 ## Diagnostics and troubleshooting
 
-Run diagnostics from the repository root:
-
-```powershell
-.\scripts\diagnostics.ps1
-```
-
-This checks available commands, GPU status and live backend diagnostics when the API is running. A `degraded` state is a genuine readiness state, not a simulated success or generic failure screen.
-
-### Common problems
-
-| Problem | What to check |
-| :--- | :--- |
-| Ollama unavailable | Start Ollama with `ollama serve` if it is not already running; inspect installed models with `ollama list` |
-| Model not found | Confirm the exact tag and configured `OLLAMA_MODEL` |
-| Port 3000 or 8000 occupied | Identify the existing process; if Alteris is already running, open its UI instead of launching again |
-| GPU check fails | Update the NVIDIA driver and verify the PyTorch/CUDA pairing |
-| STT unavailable | Verify the faster-whisper, CTranslate2 and cuDNN requirements; use text input meanwhile |
-| TTS unavailable | Continue using text chat; do not mark the voice profile complete |
-| A2F / Unreal unavailable | Use text, or voice after actual TTS validation; finish the vendor integration |
-| Startup fails | Review the backend and frontend log files below |
-
-```powershell
-Get-Content .\logs\api.err.log -Tail 100
-Get-Content .\logs\ui.err.log -Tail 100
-```
-
-Export only sanitized diagnostics. Do not include conversation bodies, voice references, biometric assets, model data or secrets.
-
-### Performance validation
-
-`scripts/benchmark.ps1` is intentionally limited until the real speech and avatar components are installed.
-
-| Metric | Design target |
-| :--- | :--- |
-| Voice mode · first speech | 1–3 s |
-| Performance mode · first speech | 2–4 s |
-| Cinematic mode · first speech | 2–5 s |
-| Rendering | 30–60 FPS |
-| Audio/video synchronization | Under 100 ms |
-
-These are **targets, not measured results**. On the RTX 5090, measure cold and warm first LLM token, end-of-speech to transcript, first TTS sample, first presented frame, FPS, NVML VRAM, RAM and lip/audio offset using a clap or marker. Capture the mode, exact model tags, driver, CUDA, Unreal and plugin versions with each run.
-
-
-## Privacy, licensing and scope
-
-Alteris binds to localhost by default. LAN exposure requires authentication and HTTPS and is intentionally not enabled by a checkbox.
-
-Only create voice or face profiles with the individual's explicit authorization. The Profile Studio API rejects profiles without consent. Audio references remain local, are ignored by Git and are not sent by the backend to external services.
-
-Do not commit model weights, biometric recordings, MetaHuman or Epic assets, ACE/Audio2Face packages, tokens or secrets. Vendor licensing and distribution requirements apply. No RAG, personality imitation, barge-in or automatic model unloading is implemented in v0.1.0.
-
-
-<div align="center">
-
-**ALTERIS**  
-A new form of human interaction.
-
-</div>
+- Run `.\scripts\diagnostics.ps1 -Port 8010` to see driver information, dependency versions and local measurements. In the browser, open **Settings → Diagnostics** for GPU utilization and temperature, VRAM and RAM, and recent inference timings.
+- If an occupied port prevents startup, choose a different one. The stop script only stops recorded Alteris processes with a matching identity.
+- If speech or media fails, rerun `.\scripts\install-runtime.ps1` and `.\scripts\download-models.ps1`. Whisper 1.2.1 requires the pinned PyAV version in this build. The optional Qwen SoX/FlashAttention notices do not prevent the tested local WAV/SDPA path.
+- If a camera or microphone is unavailable, confirm it is selected correctly and grant browser permission. Remote capture requires HTTPS.
+- Choose the local Ollama endpoint and keep-alive period in Settings. Use **Performance → Unload idle models** to release memory when the local engines are idle.
+- Open **Advanced** to confirm the active paths, read recent backend logs, or restore preference defaults. The server writes local JSON logs under `logs`. Keep media and model directories outside Git.

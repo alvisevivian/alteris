@@ -46,6 +46,8 @@ class QwenTTSEngine:
                 "real_time_factor": round(elapsed / duration, 3), "device": "cuda:0"}
 
     def unload(self):
+        if self.model is None:
+            return
         import torch
 
         with self.lock:

@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, StringConstraints
 
 from app.api.workspace import database, get_settings, now, row, rows
-from app.core.config import settings
+from app.engines.llm.ollama import OllamaEngine, is_cloud
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -28,14 +28,14 @@ async def job_state(request, job, **fields):
         await db.commit()
 
 
-async def pull(request, job, model, stopped):
+async def pull(request, job, model, endpoint, stopped):
     layers = {}
     loop = asyncio.get_running_loop()
     started = loop.time()
     previous = started - 1
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5), trust_env=False) as client:
-            async with client.stream("POST", f"{settings.ollama_url.rstrip('/')}/api/pull",
+            async with client.stream("POST", f"{endpoint}/api/pull",
                                      json={"model": model, "stream": True}) as response:
                 response.raise_for_status()
                 finished = False
@@ -64,7 +64,7 @@ async def pull(request, job, model, stopped):
                         finished = True
                 if not finished:
                     raise RuntimeError("The download ended without verification.")
-        installed = await request.app.state.llm.models()
+        installed = await OllamaEngine(endpoint, model).models()
         canonical = model if ":" in model else model + ":latest"
         match = next((item for item in installed if item["name"] == canonical), None)
         if not match:
@@ -89,11 +89,14 @@ async def jobs(request: Request):
 
 @router.post("/model-jobs", status_code=202)
 async def begin(request: Request, body: ModelRequest):
+    config = await get_settings(request)
     try:
-        installed = await request.app.state.llm.models()
+        installed = await OllamaEngine(config.ollama_url, config.model).models()
     except httpx.HTTPError as error:
         raise HTTPException(503, "Ollama is unreachable.") from error
     name = body.name if ":" in body.name else body.name + ":latest"
+    if is_cloud(name):
+        raise HTTPException(422, 'Alteris downloads local models only.')
     if any(item["name"] == name for item in installed):
         raise HTTPException(409, "This model is already installed.")
     async with database(request) as db:
@@ -106,7 +109,7 @@ async def begin(request: Request, body: ModelRequest):
         await db.commit()
         started = await row(db, "SELECT * FROM model_jobs WHERE id=?", (job,))
     stop = asyncio.Event()
-    request.app.state.model_jobs[job] = (asyncio.create_task(pull(request, job, name, stop)), stop)
+    request.app.state.model_jobs[job] = (asyncio.create_task(pull(request, job, name, config.ollama_url, stop)), stop)
     return started
 
 
@@ -130,7 +133,7 @@ async def delete(request: Request, body: ModelRequest):
         raise HTTPException(409, "Choose another active model and finish conversations and downloads before deleting.")
     try:
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
-            response = await client.request("DELETE", f"{settings.ollama_url.rstrip('/')}/api/delete", json={"model": body.name})
+            response = await client.request("DELETE", f"{config.ollama_url}/api/delete", json={"model": body.name})
             response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise HTTPException(404 if exc.response.status_code == 404 else 502, "Ollama could not delete this model.") from exc

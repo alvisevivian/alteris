@@ -39,6 +39,12 @@ class FasterWhisperEngine:
                 self._load("cpu")
                 return self._transcribe(path, language, started)
 
+    def unload(self):
+        with self.lock:
+            if self.model is not None:
+                self.model.model.unload_model()
+                self.model = self.device = None
+
     def _transcribe(self, path, language, started):
         if self.model is None:
             import ctranslate2

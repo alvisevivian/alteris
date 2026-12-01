@@ -7,23 +7,24 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "node tests/startup.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "typescript": "latest",
+    "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "latest",
-    "react-markdown": "latest"
+    "react-markdown": "latest",
+    "typescript": "latest",
+    "vite": "latest"
   },
   "devDependencies": {
-    "eslint": "latest",
-    "vitest": "latest",
-    "jsdom": "latest",
+    "@types/node": "^22.0.0",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "@types/node": "^22.0.0"
+    "eslint": "latest",
+    "jsdom": "latest",
+    "playwright-core": "^1.51.0",
+    "vitest": "latest"
   }
 }

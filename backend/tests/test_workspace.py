@@ -20,6 +20,8 @@ def test_profiles_settings_and_history_persist(client):
     config["theme"] = "light"
     assert client.put("/api/v1/settings", json=config).status_code == 200
     assert client.get("/api/v1/settings").json()["theme"] == "light"
+    assert client.put('/api/v1/settings', json={**config, 'model': 'gpt-oss:120b-cloud'}).status_code == 422
+    assert client.put('/api/v1/settings', json={**config, 'ollama_url': 'https://ollama.com'}).status_code == 422
 
     profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_voice": True}).json()
     assert profile["voice_consent_at"]
