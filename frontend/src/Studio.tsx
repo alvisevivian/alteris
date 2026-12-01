@@ -16,8 +16,8 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 
 type Transfer = { id: string; name: string; loaded: number; total: number; stop: () => void }
 
-export function Studio({ profiles, current, preferences, onSave, onDelete }: {
-  profiles: Profile[]; current: Profile | undefined; preferences: Preferences
+export function Studio({ profiles, current, preferences, hostControls, onSave, onDelete }: {
+  profiles: Profile[]; current: Profile | undefined; preferences: Preferences; hostControls: boolean
   onSave: (item: Profile) => void; onDelete: (id: string) => void
 }) {
   const [id, setId] = useState(current?.id ?? '')
@@ -189,7 +189,7 @@ export function Studio({ profiles, current, preferences, onSave, onDelete }: {
             onSave(duplicate); choose(duplicate)
             setNotice('Profile text copied. Add fresh consent and references for this copy.')
           })}><Copy size={15}/> Duplicate</button>}
-          {id && <button type="button" className="danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={15}/> Delete</button>}
+          {id && hostControls && <button type="button" className="danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={15}/> Delete</button>}
         </div>
         {confirmDelete && <div className="notice"><p>Delete this profile, its media, and its conversations permanently?</p>
           <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => void action(async () => {

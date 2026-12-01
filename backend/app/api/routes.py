@@ -39,6 +39,12 @@ def engine_status(request):
     return {"packages": packages, "assets": assets, "disk_free": shutil.disk_usage(state.models_dir).free}
 
 
+@router.get('/access')
+async def access(request: Request):
+    return {'shared': getattr(request.state, 'workspace_shared', False),
+            'host_controls': not getattr(request.state, 'shared_remote', False)}
+
+
 @router.get("/health")
 async def health(request: Request):
     config = await get_settings(request)

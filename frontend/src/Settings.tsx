@@ -19,8 +19,8 @@ type Diagnostics = {
 const size = (bytes: number) => bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
 const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Performance', cinematic: 'Cinematic' }
 
-export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
-  preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number
+export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostControls }: {
+  preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number; hostControls: boolean
 }) {
   const [form, setForm] = useState(preferences)
   const [tab, setTab] = useState('General')
@@ -88,7 +88,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
 
   return <form className="settings-layout" onSubmit={event => { event.preventDefault(); void save() }}>
     <nav className="studio-nav" aria-label="Settings sections">
-      {[[Monitor, 'General'], [BrainCircuit, 'Intelligence'], [AudioLines, 'Audio'], [Monitor, 'Avatar'], [Activity, 'Performance'], [Download, 'Models'], [Activity, 'Diagnostics'], [SettingsIcon, 'Advanced']].map(([Icon, name]) => {
+      {[[Monitor, 'General'], [BrainCircuit, 'Intelligence'], [AudioLines, 'Audio'], [Monitor, 'Avatar'], [Activity, 'Performance'], [Download, 'Models'], [Activity, 'Diagnostics'], [SettingsIcon, 'Advanced']].filter(([, name]) => hostControls || !['Models', 'Advanced'].includes(String(name))).map(([Icon, name]) => {
         const Label = Icon as typeof Monitor
         return <button type="button" className={tab === name ? 'current' : ''} key={String(name)}
           onClick={() => { setTab(String(name)); setMessage(''); setError('') }} aria-current={tab === name ? 'page' : undefined}>
@@ -96,6 +96,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
       })}
     </nav>
     <div className="studio-body field-stack">
+      {!hostControls && <p className="notice">Host maintenance and permanent deletion are available on the PC.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {tab === 'General' && <>
@@ -111,7 +112,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
       </>}
       {tab === 'Intelligence' && <>
         <div className="form-intro"><h3>Intelligence</h3><p>These preferences apply to new responses from Ollama.</p></div>
-        <label>Local Ollama endpoint <input type="url" maxLength={160} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
+        <label>Local Ollama endpoint <input type="url" maxLength={160} readOnly={!hostControls} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
         <label>Ollama model <select value={form.model} onChange={event => set('model', event.target.value)}>
           {!models?.ollama.some(item => item.name === form.model) && <option>{form.model}</option>}
           {models?.ollama.filter(item => !item.capabilities || item.capabilities.includes('completion')).map(item => <option key={item.name} value={item.name}>{item.name} · {size(item.size)}</option>)}
@@ -161,7 +162,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
       {tab === 'Performance' && <>
         <div className="form-intro"><h3>Performance</h3><p>Alteris uses CUDA for voice generation and prefers CUDA for speech recognition. Avatar geometry runs on the CPU and the browser renders it locally.</p></div>
         <label>Keep Ollama loaded after each reply · {form.keep_alive_minutes} min <input type="range" min="0" max="60" step="1" value={form.keep_alive_minutes} onChange={event => set('keep_alive_minutes', +event.target.value)}/></label>
-        <div><button type="button" className="secondary" disabled={busy} onClick={() => {
+        <div><button type="button" className="secondary" disabled={busy || !hostControls} onClick={() => {
           setBusy(true); setError(''); setMessage('')
           void request('/runtime/unload', 'POST').then(() => setMessage('Idle AI models unloaded. They load again when needed.')).catch(issue => setError(String(issue instanceof Error ? issue.message : issue))).finally(() => setBusy(false))
         }}>Unload idle models</button></div>
@@ -169,7 +170,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs }: {
       {tab === 'Models' && <>
         <div className="form-intro"><h3>Models and storage</h3><p>{models ? size(models.disk_free) + ' available on the models drive.' : 'Checking local model files…'}</p></div>
         {models?.assets.map(item => <div className="data-row" key={item.name}><span>{item.name}</span><span>{item.installed ? size(item.size) : 'Missing weights'}</span></div>)}
-        <label>Local Ollama endpoint <input type="url" maxLength={160} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
+        <label>Local Ollama endpoint <input type="url" maxLength={160} readOnly={!hostControls} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
         <label>Ollama model tag <input placeholder="e.g. qwen3.5:9b" value={downloadName} onChange={event => setDownloadName(event.target.value)} maxLength={150}/></label>
         <div className="actions"><button type="button" className="primary" disabled={busy || !downloadName.trim() || downloads.some(job => ['queued','downloading'].includes(job.stage))}
           onClick={() => void modelAction('/model-jobs', 'POST', { name: downloadName })}><Download size={15}/> Download model</button></div>

@@ -18,6 +18,7 @@ const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Performanc
 
 function App() {
   const [preferences, setPreferences] = useState<Preferences>()
+  const [access, setAccess] = useState({ shared: false, host_controls: true })
   const [startup, setStartup] = useState(() => !sessionStorage.getItem('alteris:intro'))
   const [connection, setConnection] = useState<Health>()
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -61,6 +62,7 @@ function App() {
 
   const finishIntro = useCallback(() => { sessionStorage.setItem('alteris:intro', '1'); setStartup(false) }, [])
   useEffect(() => {
+    void request<typeof access>('/access').then(setAccess).catch(() => {})
     void Promise.all([request<Preferences>('/settings'), request<Profile[]>('/profiles')]).then(([saved, list]) => {
       setPreferences(saved); setProfiles(list)
       setProfileId(previous => list.some(item => item.id === previous) ? previous : list[0]?.id ?? '')
@@ -331,6 +333,7 @@ function App() {
         </div>
       </header>
       <div className="workspace">
+        {access.shared && <p className="notice shared-notice">Shared workspace. Profile information, media, conversations and app preferences are visible to everyone who signs in. Only upload material approved for sharing.</p>}
         <div className="session-head">
           <div className="session-person">
             <span className="person-avatar">{profile?.avatar_media_id ? <img alt="" src={assetURL(profile.id, profile.avatar_media_id)}/> : <UserRound size={19}/>}</span>
@@ -405,7 +408,7 @@ function App() {
                   setConfirmThread(false); setHistory(false)
                 }}>{item.title}</button>
               </div>)}
-              {thread && <button className="danger" onClick={() => setConfirmThread(!confirmThread)}><Trash2 size={14}/> Delete current conversation</button>}
+              {thread && access.host_controls && <button className="danger" onClick={() => setConfirmThread(!confirmThread)}><Trash2 size={14}/> Delete current conversation</button>}
               {confirmThread && <button className="danger" onClick={() => {
                 const id = thread
                 stop()
@@ -454,11 +457,11 @@ function App() {
       {modal && preferences && <dialog ref={dialog} className="modal" onClose={() => setModal(undefined)} aria-labelledby="modal-title">
         <div className="modal-head"><div><p>ALTERIS WORKSPACE</p><h2 id="modal-title">{modal === 'studio' ? 'Profile Studio' : 'Settings'}</h2></div>
           <button className="icon" aria-label="Close dialog" autoFocus onClick={() => dialog.current?.close()}><X size={21}/></button></div>
-        {modal === 'studio' ? <Studio profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
+        {modal === 'studio' ? <Studio hostControls={access.host_controls} profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
           const remaining = profiles.filter(item => item.id !== id)
           setProfiles(remaining)
           if (profileId === id) { endCall(); setProfileId(remaining[0]?.id ?? '') }
-        }}/> : <Settings preferences={preferences} onSave={setPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs}/>}
+        }}/> : <Settings hostControls={access.host_controls} preferences={preferences} onSave={setPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs}/>}
       </dialog>}
     </main>
   </>

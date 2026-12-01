@@ -62,3 +62,33 @@ def test_remote_requires_authentication_and_same_origin(tmp_path, monkeypatch):
             assert session.post("/api/v1/profiles", headers={**headers, "Origin": "https://bad.example"}, json={"name": "Test"}).status_code == 403
     finally:
         app.middleware_stack = None
+
+
+def test_shared_login_uses_local_records_without_remote_deletion(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, 'data_dir', tmp_path / 'data')
+    monkeypatch.setenv('ALTERIS_LOG_DIR', str(tmp_path / 'logs'))
+    monkeypatch.setenv('ALTERIS_REMOTE_HOST', 'holodeck.example')
+    monkeypatch.setenv('ALTERIS_REMOTE_USER', 'sample-user')
+    monkeypatch.setenv('ALTERIS_REMOTE_PASSWORD', 'example')
+    monkeypatch.setenv('ALTERIS_SHARED_LOGIN', '1')
+    app.middleware_stack = None
+    try:
+        with TestClient(app, base_url='https://holodeck.example') as client:
+            auth = 'Basic ' + base64.b64encode(b'sample-user:example').decode()
+            remote = {'Authorization': auth, 'Origin': 'https://holodeck.example'}
+            local = {'Host': '127.0.0.1'}
+            assert client.get('/api/v1/access').status_code == 401
+            assert client.get('/api/v1/access', headers=remote).json() == {'shared': True, 'host_controls': False}
+            assert client.get('/api/v1/access', headers=local).json() == {'shared': True, 'host_controls': True}
+            profile = client.post('/api/v1/profiles', headers=remote, json={'name': 'Shared synthetic'}).json()
+            assert client.get('/api/v1/profiles', headers=local).json()[0]['id'] == profile['id']
+            url = '/api/v1/profiles/' + profile['id']
+            assert client.delete(url, headers=remote).status_code == 403
+            assert client.get('/api/v1/runtime/logs', headers=remote).status_code == 403
+            config = client.get('/api/v1/settings', headers=remote).json()
+            assert client.put('/api/v1/settings', headers=remote, json={**config, 'ollama_url': 'http://127.0.0.1:8123'}).status_code == 403
+            assert client.put('/api/v1/settings', headers=remote, json={**config, 'theme': 'light'}).status_code == 200
+            assert client.get('/api/v1/settings', headers=local).json()['theme'] == 'light'
+            assert client.delete(url, headers=local).status_code == 204
+    finally:
+        app.middleware_stack = None

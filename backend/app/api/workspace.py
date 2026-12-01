@@ -112,6 +112,12 @@ async def get_settings(request: Request):
 @router.put("/settings")
 async def put_settings(request: Request, body: Preferences):
     async with database(request) as db:
+        await db.execute('BEGIN IMMEDIATE')
+        if getattr(request.state, 'shared_remote', False):
+            saved = await (await db.execute('SELECT body FROM preferences WHERE id=1')).fetchone()
+            current = Preferences.model_validate_json(saved['body']) if saved else Preferences()
+            if body.ollama_url != current.ollama_url:
+                raise HTTPException(403, 'The Ollama endpoint can only be changed on the host computer.')
         await db.execute("INSERT INTO preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
                          (body.model_dump_json(),))
         await db.commit()

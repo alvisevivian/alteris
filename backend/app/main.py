@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
 from app.api import avatar, media, model_jobs, routes, voice, workspace
@@ -29,8 +29,12 @@ class PrivateAccess:
     def __init__(self, app):
         self.app = app
         self.remote_host = os.environ.get("ALTERIS_REMOTE_HOST", "").lower()
-        password = os.environ.get("ALTERIS_REMOTE_PASSWORD", "")
-        self.credential = base64.b64encode(f"alteris:{password}".encode()).decode() if len(password) >= 20 else ""
+        self.shared_login = os.environ.get('ALTERIS_SHARED_LOGIN') == '1'
+        self.public_jobs = asyncio.Semaphore(3)
+        username = os.environ.get('ALTERIS_REMOTE_USER', 'alteris')
+        password = os.environ.get('ALTERIS_REMOTE_PASSWORD', '')
+        configured = bool(username and password) and (len(password) >= 20 or self.shared_login)
+        self.credential = base64.b64encode(f'{username}:{password}'.encode()).decode() if configured else ''
 
     async def __call__(self, scope, receive, send):
         if scope["type"] not in {"http", "websocket"}:
@@ -48,7 +52,11 @@ class PrivateAccess:
         origin = headers.get("origin")
         same_site = not origin or origin == f"https://{headers.get('host')}" or (local and (
             origin == f"http://{headers.get('host')}" or origin in settings.origins))
+        scope.setdefault('state', {})['workspace_shared'] = self.shared_login
         if allowed and same_site:
+            if remote and self.shared_login:
+                scope['state']['shared_remote'] = True
+                return await self.shared_request(scope, receive, send, headers)
             return await self.app(scope, receive, send)
         if scope["type"] == "websocket":
             return await send({"type": "websocket.close", "code": 1008})
@@ -56,6 +64,41 @@ class PrivateAccess:
             return await PlainTextResponse("Sign in to Alteris.", 401,
                 headers={"WWW-Authenticate": 'Basic realm="Alteris", charset="UTF-8"', "Cache-Control": "no-store"})(scope, receive, send)
         return await PlainTextResponse("Alteris is private to this computer.", 403)(scope, receive, send)
+
+
+    async def shared_request(self, scope, receive, send, headers):
+        path = scope['path']
+        if scope['type'] == 'websocket':
+            return await send({'type': 'websocket.close', 'code': 1008})
+        method = scope['method']
+
+        async def reject(message, status):
+            return await PlainTextResponse(message, status, headers={'Cache-Control': 'no-store'})(scope, receive, send)
+
+        if method == 'DELETE' or path.startswith(('/api/v1/runtime/', '/api/v1/model-jobs')) or path in {
+            '/api/v1/models/ollama', '/openapi.json', '/docs', '/redoc'
+        }:
+            return await reject('This operation is available on the host computer only.', 403)
+
+        async def prevent_cache(message):
+            if message['type'] == 'http.response.start':
+                MutableHeaders(scope=message)['Cache-Control'] = 'private, no-store'
+            await send(message)
+
+        if method in {'POST', 'PUT', 'PATCH'} and path.startswith('/api/'):
+            upload = method == 'POST' and (path.endswith('/media') or path == '/api/v1/transcribe')
+            size = headers.get('content-length')
+            if upload and (not size or not size.isdecimal()):
+                return await reject('Upload length is required on the shared workspace.', 411)
+            limit = (8 if path == '/api/v1/transcribe' else 50) * 1024 * 1024 if upload else 256 * 1024
+            if size and size.isdecimal() and int(size) > limit:
+                return await reject('This request exceeds the shared workspace size limit.', 413)
+            if upload or path.endswith(('/avatar', '/voice-preview', '/speech', '/stream')):
+                if self.public_jobs.locked():
+                    return await reject('The shared engines are busy. Try again shortly.', 429)
+                async with self.public_jobs:
+                    return await self.app(scope, receive, prevent_cache)
+        return await self.app(scope, receive, prevent_cache)
 
 
 @asynccontextmanager
