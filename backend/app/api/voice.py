@@ -1,0 +1,121 @@
+import asyncio
+import logging
+import tempfile
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
+
+from app.api.media import MAX_SIZE, media_dir
+from app.api.workspace import database, now, profile_by_id, row
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+@router.post("/transcribe")
+async def transcribe(request: Request, file: UploadFile = File(...)):
+    with tempfile.TemporaryDirectory(dir=request.app.state.data_dir) as folder:
+        source = Path(folder) / "recording"
+        size = 0
+        with source.open("wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > min(MAX_SIZE, 25 * 1024 * 1024):
+                    raise HTTPException(413, "Recordings must be below 25 MB.")
+                target.write(chunk)
+        try:
+            async with request.app.state.transcription_slots:
+                result = await asyncio.to_thread(request.app.state.stt.transcribe, source)
+        except Exception as exc:
+            logger.exception("Speech recognition failed")
+            raise HTTPException(422, "Could not transcribe this recording. Check model readiness and microphone input.") from exc
+    request.app.state.last_stt = result["latency_ms"]
+    return result
+
+
+class Speech(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    transcript: str | None = Field(default=None, max_length=4000)
+
+
+async def reference(request, key):
+    async with database(request) as db:
+        profile = await profile_by_id(db, key)
+        saved = await row(db, "SELECT voice_transcript FROM profiles WHERE id=?", (str(key),))
+    if not profile["consent_voice"] or not profile["voice_media_id"]:
+        raise HTTPException(409, "Record voice consent and select a prepared voice reference first.")
+    folder = media_dir(request.app, str(key), profile["voice_media_id"])
+    if not (folder / "reference.wav").is_file():
+        raise HTTPException(409, "The selected voice reference is unavailable.")
+    return profile, folder, saved["voice_transcript"] or ""
+
+
+async def synthesize(request, text, source, transcript, language, output):
+    if request.app.state.voice_slots.locked():
+        raise HTTPException(429, "Voice generation is busy. Try again when the current request finishes.")
+    try:
+        async with request.app.state.voice_slots:
+            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output))
+            try:
+                metrics = await asyncio.shield(task)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(task)
+                finally:
+                    output.unlink(missing_ok=True)
+                raise
+            request.app.state.last_tts = metrics
+    except Exception as exc:
+        output.unlink(missing_ok=True)
+        logger.exception("Voice generation failed")
+        raise HTTPException(503, "Qwen3-TTS generation failed. Check local model readiness and the application logs.") from exc
+    return metrics
+
+
+@router.post("/profiles/{key}/voice-preview")
+async def preview(request: Request, key: UUID, body: Speech):
+    profile, folder, transcript = await reference(request, key)
+    transcript = body.transcript if body.transcript is not None else transcript
+    temporary = folder / f"{uuid4()}.wav"
+    metrics = await synthesize(request, body.text, folder / "reference.wav", transcript, profile["language"], temporary)
+    try:
+        async with database(request) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            current = await profile_by_id(db, key)
+            if not current["consent_voice"] or current["voice_media_id"] != profile["voice_media_id"]:
+                raise HTTPException(409, "The selected reference changed during generation.")
+            temporary.replace(folder / "voice-preview.wav")
+            await db.execute("UPDATE profiles SET voice_transcript=?,voice_approved=0,voice_approved_at=NULL,voice_preview_at=? WHERE id=?",
+                             (transcript, now(), str(key)))
+            await db.commit()
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"media_id": profile["voice_media_id"], "previewed_at": now(), **metrics}
+
+
+@router.post("/profiles/{key}/voice-approval")
+async def approve(request: Request, key: UUID):
+    async with database(request) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        profile = await profile_by_id(db, key)
+        asset = profile["voice_media_id"]
+        if not profile["consent_voice"] or not asset or not (media_dir(request.app, str(key), asset) / "voice-preview.wav").is_file():
+            raise HTTPException(409, "Generate a voice preview before approving it.")
+        await db.execute("UPDATE profiles SET voice_approved=1,voice_approved_at=? WHERE id=?", (now(), str(key)))
+        await db.commit()
+        return await profile_by_id(db, key)
+
+
+@router.post("/profiles/{key}/speech")
+async def speech(request: Request, key: UUID, body: Speech):
+    profile, folder, transcript = await reference(request, key)
+    if not profile["voice_approved"]:
+        raise HTTPException(409, "Approve the generated voice preview before using it in conversation.")
+    output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
+    await synthesize(request, body.text, folder / "reference.wav", transcript, profile["language"], output)
+    return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(output.unlink, missing_ok=True))

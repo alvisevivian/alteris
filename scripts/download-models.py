@@ -1,0 +1,65 @@
+import hashlib
+from pathlib import Path
+from urllib.request import urlopen
+
+from huggingface_hub import snapshot_download
+
+ROOT = Path(__file__).resolve().parents[1] / "models"
+SPEECH = (
+    ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120", "whisper-small",
+     ("config.json", "model.bin", "tokenizer.json")),
+    ("Qwen/Qwen3-TTS-12Hz-0.6B-Base", "5d83992436eae1d760afd27aff78a71d676296fc", "qwen3-tts-0.6b",
+     ("config.json", "model.safetensors", "speech_tokenizer/model.safetensors")),
+)
+FACE_SHA = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+FACE_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verified(path, revision, names):
+    for name in names:
+        file = path / name
+        metadata = path / ".cache" / "huggingface" / "download" / f"{name}.metadata"
+        if not file.is_file() or not metadata.is_file():
+            return False
+        installed_revision, checksum, *_ = metadata.read_text(encoding="utf-8").splitlines()
+        if installed_revision != revision:
+            return False
+        if len(checksum) == 64:
+            valid = digest(file) == checksum
+        else:
+            header = f"blob {file.stat().st_size}\0".encode()
+            valid = hashlib.sha1(header + file.read_bytes(), usedforsecurity=False).hexdigest() == checksum
+        if not valid:
+            return False
+    return True
+
+
+def main():
+    ROOT.mkdir(exist_ok=True)
+    for repo, revision, folder, required in SPEECH:
+        path = ROOT / folder
+        if not verified(path, revision, required):
+            snapshot_download(repo, revision=revision, local_dir=path, max_workers=3, force_download=True)
+        if not verified(path, revision, required):
+            raise RuntimeError(f"Could not verify {repo}")
+        print(f"Verified {repo}", flush=True)
+
+    face = ROOT / "face_landmarker.task"
+    if not face.is_file() or digest(face) != FACE_SHA:
+        temporary = ROOT / "face_landmarker.task.download"
+        with urlopen(FACE_URL, timeout=60) as response:
+            temporary.write_bytes(response.read(5 * 1024 * 1024))
+        if digest(temporary) != FACE_SHA:
+            temporary.unlink(missing_ok=True)
+            raise RuntimeError("The Face Landmarker file failed its checksum.")
+        temporary.replace(face)
+    print("Verified MediaPipe Face Landmarker.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

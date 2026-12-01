@@ -1,0 +1,62 @@
+import base64
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import settings
+from app.main import app
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    monkeypatch.setenv("ALTERIS_LOG_DIR", str(tmp_path / "logs"))
+    with TestClient(app, base_url="http://127.0.0.1") as session:
+        yield session
+
+
+def test_profiles_settings_and_history_persist(client):
+    config = client.get("/api/v1/settings").json()
+    config["theme"] = "light"
+    assert client.put("/api/v1/settings", json=config).status_code == 200
+    assert client.get("/api/v1/settings").json()["theme"] == "light"
+
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_voice": True}).json()
+    assert profile["voice_consent_at"]
+    endpoint = f"/api/v1/profiles/{profile['id']}"
+    updated = client.put(endpoint, json={"name": "Edited", "personality": "Clear"}).json()
+    assert updated["name"] == "Edited" and updated["voice_consent_at"] is None
+    copied = client.post(endpoint + "/duplicate").json()
+    assert copied["name"] == "Edited (copy)" and copied["personality"] == "Clear"
+    thread = client.post(endpoint + "/conversations", json={}).json()
+    assert client.get(f"/api/v1/conversations/{thread['id']}/messages").json() == []
+    assert client.delete(endpoint).status_code == 204
+    assert client.get(f"/api/v1/conversations/{thread['id']}/messages").status_code == 404
+
+
+def test_private_origin_and_consent_are_enforced(client):
+    assert client.get("/api/v1/profiles", headers={"Host": "holodeck.example"}).status_code == 403
+    assert client.get("/api/v1/profiles", headers={"CF-Ray": "test"}).status_code == 403
+    assert client.post("/api/v1/profiles", headers={"Origin": "https://example.test"}, json={"name": "Test"}).status_code == 403
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic"}).json()
+    root = f"/api/v1/profiles/{profile['id']}"
+    assert client.post(root + "/speech", json={"text": "Test"}).status_code == 409
+    assert client.post(root + "/avatar").status_code == 409
+    assert client.post(root + "/media", files={"file": ("unknown.exe", b"test")}).status_code == 415
+
+
+def test_remote_requires_authentication_and_same_origin(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    monkeypatch.setenv("ALTERIS_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("ALTERIS_REMOTE_HOST", "holodeck.example")
+    monkeypatch.setenv("ALTERIS_REMOTE_PASSWORD", "a-test-password-with-20-chars")
+    app.middleware_stack = None
+    try:
+        with TestClient(app, base_url="https://holodeck.example") as session:
+            assert session.get("/api/v1/profiles").status_code == 401
+            auth = base64.b64encode(b"alteris:a-test-password-with-20-chars").decode()
+            headers = {"Authorization": "Basic " + auth, "CF-Ray": "test"}
+            assert session.get("/api/v1/profiles", headers=headers).status_code == 200
+            assert session.post("/api/v1/profiles", headers={**headers, "Origin": "https://bad.example"}, json={"name": "Test"}).status_code == 403
+    finally:
+        app.middleware_stack = None

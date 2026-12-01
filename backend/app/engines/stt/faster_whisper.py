@@ -1,15 +1,55 @@
+import os
+import threading
+import time
 from pathlib import Path
+
+from app.engines.media import pcm_audio
 
 
 class FasterWhisperEngine:
-    """Loads faster-whisper only when STT is requested; import failures stay explicit."""
-    def __init__(self, model_name: str = "large-v3-turbo", device: str = "cuda", compute_type: str = "float16"):
-        self.model_name, self.device, self.compute_type, self._model = model_name, device, compute_type, None
-    def _load(self):
-        if self._model is None:
-            from faster_whisper import WhisperModel
-            self._model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute_type)
-        return self._model
+    def __init__(self, path: Path):
+        self.path = path
+        self.model = None
+        self.device = None
+        self.lock = threading.Lock()
+        self.dll_directory = None
+
+    def _load(self, device):
+        from faster_whisper import WhisperModel
+
+        if device == "cuda" and os.name == "nt" and self.dll_directory is None:
+            import torch
+
+            folder = str(Path(torch.__file__).parent / "lib")
+            self.dll_directory = os.add_dll_directory(folder)
+        self.model = WhisperModel(str(self.path), device=device,
+                                  compute_type="float16" if device == "cuda" else "int8", local_files_only=True)
+        self.device = device
+
     def transcribe(self, path: Path, language: str | None = None) -> dict:
-        segments, info = self._load().transcribe(str(path), language=language, vad_filter=True)
-        return {"text": " ".join(s.text.strip() for s in segments), "language": info.language, "duration": info.duration}
+        if not (self.path / "model.bin").is_file():
+            raise RuntimeError("The Whisper model is missing.")
+        started = time.perf_counter()
+        with self.lock:
+            try:
+                return self._transcribe(path, language, started)
+            except RuntimeError:
+                if self.device == "cpu":
+                    raise
+                self._load("cpu")
+                return self._transcribe(path, language, started)
+
+    def _transcribe(self, path, language, started):
+        if self.model is None:
+            import ctranslate2
+
+            self._load("cuda" if ctranslate2.get_cuda_device_count() else "cpu")
+        audio = pcm_audio(path, max_seconds=95)
+        if audio is None:
+            raise ValueError('This recording does not contain audio.')
+        samples = audio.astype('float32') / 32768
+        segments, info = self.model.transcribe(samples, language=language, vad_filter=True, beam_size=3)
+        text = " ".join(segment.text.strip() for segment in segments)
+        return {"text": text, "language": info.language, "duration": info.duration,
+                "speech_seconds": round(info.duration_after_vad, 2), "device": self.device,
+                "latency_ms": round((time.perf_counter() - started) * 1000)}
