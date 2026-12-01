@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDown, ArrowUp, AudioLines, Circle, History, Maximize, Mic, MicOff, Minimize, PanelRight, Phone, PhoneOff,
+import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Circle, History, Maximize, Mic, MicOff, Minimize, PanelRight, Phone, PhoneOff,
   Plus, RotateCcw, Settings as SettingsIcon, Square, Trash2, UserRound, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import { Avatar } from './Avatar'
@@ -18,6 +18,7 @@ const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Performanc
 
 function App() {
   const [preferences, setPreferences] = useState<Preferences>()
+  const [savingMode, setSavingMode] = useState(false)
   const [access, setAccess] = useState({ shared: false, host_controls: true })
   const [startup, setStartup] = useState(() => !sessionStorage.getItem('alteris:intro'))
   const [connection, setConnection] = useState<Health>()
@@ -48,6 +49,7 @@ function App() {
   const [confirmThread, setConfirmThread] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const active = useRef<AbortController | null>(null)
+  const responseAudio = useRef<AbortController | null>(null)
   const player = useRef<HTMLAudioElement>(null)
   const audioContext = useRef<AudioContext | undefined>(undefined)
   const meter = useRef<AnalyserNode | undefined>(undefined)
@@ -80,6 +82,7 @@ function App() {
       liveCamera.current?.getTracks().forEach(track => track.stop())
       liveMic.current?.cancel()
       active.current?.abort()
+      responseAudio.current?.abort()
       void audioContext.current?.close().catch(() => {})
     }
   }, [])
@@ -124,18 +127,23 @@ function App() {
     if (timeline.current && pinned.current) timeline.current.scrollTop = timeline.current.scrollHeight
   }, [messages, panel])
 
-  function stop() {
-    active.current?.abort()
-    active.current = null
+  function stopAudio() {
+    responseAudio.current?.abort()
+    responseAudio.current = null
     player.current?.pause()
-    setPending(false)
     setSpeaking(false)
     setSpeechBlocked(false)
   }
 
-  function startCall() {
-    setError(''); setInCall(true)
-    if (!player.current || preferences?.mode === 'text') return
+  function stop() {
+    active.current?.abort()
+    active.current = null
+    setPending(false)
+    stopAudio()
+  }
+
+  function prepareCallAudio() {
+    if (!player.current) return
     try {
       if (!audioContext.current) {
         const context = new AudioContext()
@@ -150,6 +158,26 @@ function App() {
       else if (preferences?.output_device) setError('This browser uses its default output device.')
       void context.resume().catch(() => {})
     } catch { meter.current = undefined }
+  }
+
+  function startCall() {
+    setError(''); setInCall(true)
+    if (preferences?.mode !== 'text') prepareCallAudio()
+  }
+
+  function applyPreferences(saved: Preferences) {
+    if (saved.mode === 'text') stopAudio()
+    setPreferences(saved)
+  }
+
+  async function changeMode(mode: Preferences['mode']) {
+    if (!preferences || savingMode || mode === preferences.mode) return
+    setError(''); setSavingMode(true)
+    if (inCall && mode !== 'text') prepareCallAudio()
+    try {
+      applyPreferences(await request<Preferences>('/settings/mode', 'PATCH', { mode }))
+    } catch (issue) { setError(describe(issue)) }
+    finally { setSavingMode(false) }
   }
 
   function endCall() {
@@ -183,14 +211,17 @@ function App() {
     let buffer = ''
     let queue = Promise.resolve()
     const play = inCall && preferences.mode !== 'text' && profile.voice_approved
+    const audioController = new AbortController()
+    const audioSignal = audioController.signal
+    if (play) responseAudio.current = audioController
     const enqueue = (value: string) => {
       const phrase = value.replace(/[*_#`]/g, '').trim()
-      if (!play || !phrase) return
+      if (!play || !phrase || audioSignal.aborted) return
       queue = queue.then(async () => {
-        if (controller.signal.aborted || mutedRef.current) return
+        if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
-        const blob = await speech(profile.id, phrase.slice(0, 600), controller.signal)
-        if (controller.signal.aborted || mutedRef.current) return
+        const blob = await speech(profile.id, phrase.slice(0, 600), audioSignal)
+        if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return
         const url = URL.createObjectURL(blob)
@@ -202,21 +233,21 @@ function App() {
             const finish = () => {
               audio.removeEventListener('ended', finish)
               audio.removeEventListener('error', finish)
-              controller.signal.removeEventListener('abort', finish)
+              audioSignal.removeEventListener('abort', finish)
               resolve()
             }
             audio.addEventListener('ended', finish)
             audio.addEventListener('error', finish)
-            controller.signal.addEventListener('abort', finish, { once: true })
+            audioSignal.addEventListener('abort', finish, { once: true })
           })
           try {
             await audio.play()
-            if (!played && !controller.signal.aborted) { played = true; setFirstAudioMs(Math.round(performance.now() - requestStarted)) }
+            if (!played && !audioSignal.aborted) { played = true; setFirstAudioMs(Math.round(performance.now() - requestStarted)) }
           }
-          catch { if (!controller.signal.aborted) { setSpeechBlocked(true); await ended }; return }
+          catch { if (!audioSignal.aborted) { setSpeechBlocked(true); await ended }; return }
           await ended
         } finally { URL.revokeObjectURL(url) }
-      }).catch(issue => { if (!controller.signal.aborted) setError(describe(issue)) })
+      }).catch(issue => { if (!audioSignal.aborted) setError(describe(issue)) })
     }
 
     try {
@@ -233,7 +264,7 @@ function App() {
         if (event.type !== 'token' || !event.text || controller.signal.aborted) return
         full += event.text
         setMessages(items => [...items.slice(0, -1), { role: 'assistant', content: full }])
-        if (!play) return
+        if (!play || audioSignal.aborted) return
         buffer += event.text
         const boundary = buffer.match(/^[\s\S]{8,}?[.!?](?=\s)/)
         if (boundary || buffer.length > 420) {
@@ -260,6 +291,7 @@ function App() {
         await queue
         if (active.current === controller) {
           setSpeaking(false); setSpeechBlocked(false); active.current = null
+          if (responseAudio.current === audioController) responseAudio.current = null
         }
       }
     }
@@ -350,7 +382,13 @@ function App() {
         <div className={'session-grid ' + (panel ? 'with-panel' : '')} style={{ '--conversation-width': width + 'px' } as React.CSSProperties}>
           <div className="video-area">
             <section className="stage" aria-label="Call surface">
-              <div className="stage-top"><span className="stage-pill"><Circle size={6} fill="currentColor"/> {mode}</span>
+              <div className="stage-top"><label className="stage-pill stage-mode">
+                <span aria-hidden="true"><Circle size={6} fill="currentColor"/>{mode}<ChevronDown size={13}/></span>
+                <select aria-label="Experience mode" value={preferences?.mode ?? 'text'} disabled={!preferences || savingMode}
+                  onChange={event => void changeMode(event.target.value as Preferences['mode'])}>
+                  {Object.entries(modes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                </select>
+              </label>
                 <button className="icon stage-icon" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => {
                   const call = fullscreen ? document.exitFullscreen() : document.querySelector('.video-area')?.requestFullscreen()
                   if (!call) setError('Full screen is unavailable in this browser.')
@@ -461,7 +499,7 @@ function App() {
           const remaining = profiles.filter(item => item.id !== id)
           setProfiles(remaining)
           if (profileId === id) { endCall(); setProfileId(remaining[0]?.id ?? '') }
-        }}/> : <Settings hostControls={access.host_controls} preferences={preferences} onSave={setPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs}/>}
+        }}/> : <Settings hostControls={access.host_controls} preferences={preferences} onSave={applyPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs}/>}
       </dialog>}
     </main>
   </>

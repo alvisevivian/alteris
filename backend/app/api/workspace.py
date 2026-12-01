@@ -53,11 +53,14 @@ class Profile(BaseModel):
     consent_likeness: bool = False
 
 
+ExperienceMode = Literal['text', 'voice', 'performance', 'cinematic']
+
+
 class Preferences(BaseModel):
     theme: Literal["dark", "light", "system"] = "system"
     startup_animation: bool = True
     reduced_motion: bool = False
-    mode: Literal["text", "voice", "performance", "cinematic"] = "text"
+    mode: ExperienceMode = 'text'
     model: str = Field(default=environment.ollama_model, min_length=1, max_length=150)
     ollama_url: str = Field(default=environment.ollama_url, max_length=160, validate_default=True)
     keep_alive_minutes: int = Field(default=5, ge=0, le=60)
@@ -122,6 +125,23 @@ async def put_settings(request: Request, body: Preferences):
                          (body.model_dump_json(),))
         await db.commit()
     return body
+
+
+class ModeUpdate(BaseModel):
+    mode: ExperienceMode
+
+
+@router.patch('/settings/mode')
+async def update_mode(request: Request, body: ModeUpdate) -> Preferences:
+    async with database(request) as db:
+        await db.execute('BEGIN IMMEDIATE')
+        saved = await (await db.execute('SELECT body FROM preferences WHERE id=1')).fetchone()
+        current = Preferences.model_validate_json(saved['body']) if saved else Preferences()
+        updated = current.model_copy(update={'mode': body.mode})
+        await db.execute('INSERT INTO preferences VALUES (1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
+                         (updated.model_dump_json(),))
+        await db.commit()
+    return updated
 
 
 @router.delete('/settings')
