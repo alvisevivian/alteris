@@ -11,6 +11,7 @@ from starlette.background import BackgroundTask
 
 from app.api.media import MAX_SIZE, media_dir
 from app.api.workspace import database, now, profile_by_id, row
+from app.engines.tts.tuning import VoiceTuning
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ async def transcribe(request: Request, file: UploadFile = File(...)):
 class Speech(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     transcript: str | None = Field(default=None, max_length=4000)
+    tuning: VoiceTuning | None = None
 
 
 async def reference(request, key):
@@ -54,12 +56,12 @@ async def reference(request, key):
     return profile, folder, saved["voice_transcript"] or ""
 
 
-async def synthesize(request, text, source, transcript, language, output):
+async def synthesize(request, text, source, transcript, language, output, tuning=None):
     if request.app.state.voice_slots.locked():
         raise HTTPException(429, "Voice generation is busy. Try again when the current request finishes.")
     try:
         async with request.app.state.voice_slots:
-            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output))
+            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning))
             try:
                 metrics = await asyncio.shield(task)
             except asyncio.CancelledError:
@@ -116,6 +118,16 @@ async def speech(request: Request, key: UUID, body: Speech):
     if not profile["voice_approved"]:
         raise HTTPException(409, "Approve the generated voice preview before using it in conversation.")
     output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
-    await synthesize(request, body.text, folder / "reference.wav", transcript, profile["language"], output)
+    await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning)
+    try:
+        async with database(request) as db:
+            current = await profile_by_id(db, key)
+        if (not current['consent_voice'] or not current['voice_approved'] or
+                current['voice_media_id'] != profile['voice_media_id'] or
+                current['voice_approved_at'] != profile['voice_approved_at']):
+            raise HTTPException(409, 'The approved profile voice changed during generation. Try again.')
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
     return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
                         background=BackgroundTask(output.unlink, missing_ok=True))

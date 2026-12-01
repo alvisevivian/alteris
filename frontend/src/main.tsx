@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown'
 import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
+import { VoiceStudio } from './VoiceStudio'
 import { Startup } from './features/startup/Startup'
 import { assetURL, health, request, speech, streamReply } from './services/api'
 import type { Health, Message, Preferences, Profile, Thread } from './services/api'
@@ -360,6 +361,7 @@ function App() {
           <span className="connection"><Circle size={7} fill="currentColor" className={connection?.llm.ready ? 'online' : 'offline'}/>
             <span>{connection?.llm.ready ? 'Local engine online' : connection ? 'Model unavailable' : 'Connecting'}</span>
           </span>
+          <a className="secondary studio-link voice-nav" href="/voice-studio" aria-label="Voice Studio"><AudioLines size={17}/> <span>Voice Studio</span></a>
           <button className="secondary studio-button" onClick={() => setModal('studio')} disabled={!preferences}><UserRound size={15}/> <span>Profile Studio</span></button>
           <button className="icon settings-button" aria-label="Settings" onClick={() => setModal('settings')} disabled={!preferences}><SettingsIcon size={18}/></button>
         </div>
@@ -505,4 +507,5 @@ function App() {
   </>
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const studioPath = window.location.pathname.replace(/\/$/, '') === '/voice-studio'
+createRoot(document.getElementById('root')!).render(studioPath ? <VoiceStudio/> : <App/>)

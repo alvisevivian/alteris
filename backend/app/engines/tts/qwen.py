@@ -2,6 +2,8 @@ import threading
 import time
 from pathlib import Path
 
+from app.engines.tts.tuning import VoiceTuning, render_wave
+
 
 class QwenTTSEngine:
     def __init__(self, weights: Path):
@@ -11,7 +13,8 @@ class QwenTTSEngine:
         self.prompt = None
         self.lock = threading.Lock()
 
-    def synthesize(self, text: str, reference: Path, transcript: str, language: str, output: Path):
+    def synthesize(self, text: str, reference: Path, transcript: str, language: str, output: Path,
+                   tuning: VoiceTuning | None = None):
         import soundfile
         import torch
         from qwen_tts import Qwen3TTSModel
@@ -36,12 +39,16 @@ class QwenTTSEngine:
             supported = {"en": "English", "it": "Italian", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
                          "de": "German", "fr": "French", "ru": "Russian", "pt": "Portuguese", "es": "Spanish"}
             waves, rate = self.model.generate_voice_clone(text=text, language=supported.get(language.split("-")[0], "Auto"),
-                                                         voice_clone_prompt=self.prompt)
+                                                         voice_clone_prompt=self.prompt,
+                                                         **(tuning.generation() if tuning else {}))
             if not len(waves[0]):
                 raise RuntimeError("The voice model returned empty audio.")
-            soundfile.write(output, waves[0], rate, format="WAV")
+            audio = waves[0]
+        if tuning:
+            audio = render_wave(audio, rate, tuning)
+        soundfile.write(output, audio, rate, format='WAV', subtype='PCM_16')
         elapsed = time.perf_counter() - started
-        duration = len(waves[0]) / rate
+        duration = len(audio) / rate
         return {"latency_ms": round(elapsed * 1000), "audio_seconds": round(duration, 2),
                 "real_time_factor": round(elapsed / duration, 3), "device": "cuda:0"}
 

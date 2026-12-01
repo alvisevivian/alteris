@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import aiosqlite
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
@@ -228,6 +229,7 @@ class ThreadCreate(BaseModel):
 class MessageIn(BaseModel):
     prompt: str = Field(default="", max_length=20000)
     regenerate: bool = False
+    model: str | None = Field(default=None, min_length=1, max_length=150)
 
 
 @router.get("/profiles/{key}/conversations")
@@ -274,6 +276,15 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
         thread = await row(db, "SELECT * FROM conversations WHERE id=?", (ident,), "Conversation not found.")
         profile = await profile_by_id(db, thread["profile_id"])
     config = await get_settings(request)
+    selected_model = body.model or config.model
+    if body.model is not None:
+        try:
+            installed = await OllamaEngine(config.ollama_url, selected_model).models()
+        except httpx.HTTPError as error:
+            raise HTTPException(503, 'Ollama is unreachable.') from error
+        if not any(item['name'] == selected_model and ('capabilities' not in item or 'completion' in item['capabilities'])
+                   for item in installed):
+            raise HTTPException(422, 'Select an installed local conversation model.')
 
     async def generate() -> AsyncIterator[str]:
         import asyncio
@@ -320,7 +331,7 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
             messages.extend(reversed(selected))
             full = ""
             metrics = {}
-            engine = OllamaEngine(config.ollama_url, config.model)
+            engine = OllamaEngine(config.ollama_url, selected_model)
             async for data in engine.chat(messages, {"temperature": config.temperature, "num_ctx": config.context_length,
                                                        "num_predict": config.max_tokens}, config.keep_alive_minutes):
                 token = data.get("message", {}).get("content", "")

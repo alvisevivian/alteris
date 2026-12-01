@@ -9,15 +9,16 @@ import type { Recording } from './recording'
 const blank: ProfileData = {
   name: '', language: 'en', description: '', personality: '', instructions: '', consent_voice: false, consent_likeness: false,
 }
-const accept = '.wav,.mp3,.m4a,.flac,.aac,.ogg,.mp4,.mov,.webm,.avi,.mkv,.jpg,.jpeg,.png,.heic,.webp'
+const audioAccept = '.wav,.mp3,.m4a,.flac,.aac,.ogg,.oga,.opus'
+const accept = audioAccept + ',.mp4,.mov,.webm,.avi,.mkv,.jpg,.jpeg,.png,.heic,.webp'
 const finished = new Set(['ready', 'failed', 'cancelled'])
 const byteLabel = (bytes: number) => bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + ' MB' : (bytes / 1024).toFixed(1) + ' KB'
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 type Transfer = { id: string; name: string; loaded: number; total: number; stop: () => void }
 
-export function Studio({ profiles, current, preferences, hostControls, onSave, onDelete }: {
-  profiles: Profile[]; current: Profile | undefined; preferences: Preferences; hostControls: boolean
+export function Studio({ profiles, current, preferences, hostControls, voiceOnly = false, onSave, onDelete }: {
+  profiles: Profile[]; current: Profile | undefined; preferences: Preferences; hostControls: boolean; voiceOnly?: boolean
   onSave: (item: Profile) => void; onDelete: (id: string) => void
 }) {
   const [id, setId] = useState(current?.id ?? '')
@@ -108,6 +109,10 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
 
   function sendFiles(files: FileList | File[]) {
     for (const file of Array.from(files)) {
+      if (voiceOnly && !/\.(wav|mp3|m4a|flac|aac|ogg|oga|opus)$/i.test(file.name)) {
+        setError('Choose an audio file. Voice Studio does not upload images or video.')
+        continue
+      }
       const transfer = crypto.randomUUID()
       const op = upload(id, file, (loaded, total) => setTransfers(items => items.map(item =>
         item.id === transfer ? { ...item, loaded, total } : item)))
@@ -148,7 +153,7 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
         <button aria-pressed={section === 'details'} onClick={() => setSection('details')}>Profile</button>
         <button aria-pressed={section === 'references'} disabled={!id} onClick={() => setSection('references')}>References</button>
         <button aria-pressed={section === 'voice'} disabled={!id} onClick={() => setSection('voice')}>Voice</button>
-        <button aria-pressed={section === 'avatar'} disabled={!id} onClick={() => setSection('avatar')}>Avatar</button>
+        {!voiceOnly && <button aria-pressed={section === 'avatar'} disabled={!id} onClick={() => setSection('avatar')}>Avatar</button>}
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
@@ -178,9 +183,9 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
         <label>System instructions <textarea rows={3} maxLength={8000} value={form.instructions} onChange={event => setForm({ ...form, instructions: event.target.value })}/></label>
         <fieldset><legend>Consent records</legend>
           <label className="check"><input type="checkbox" checked={Boolean(form.consent_voice)} onChange={event => setForm({ ...form, consent_voice: event.target.checked })}/> I have the speaker’s permission to clone their voice.</label>
-          <label className="check"><input type="checkbox" checked={Boolean(form.consent_likeness)} onChange={event => setForm({ ...form, consent_likeness: event.target.checked })}/> I have permission to reproduce the person’s likeness.</label>
+          {!voiceOnly && <label className="check"><input type="checkbox" checked={Boolean(form.consent_likeness)} onChange={event => setForm({ ...form, consent_likeness: event.target.checked })}/> I have permission to reproduce the person’s likeness.</label>}
           {selected?.voice_consent_at && <small>Voice consent recorded {new Date(selected.voice_consent_at).toLocaleString()}.</small>}
-          {selected?.face_consent_at && <small>Likeness consent recorded {new Date(selected.face_consent_at).toLocaleString()}.</small>}
+          {!voiceOnly && selected?.face_consent_at && <small>Likeness consent recorded {new Date(selected.face_consent_at).toLocaleString()}.</small>}
         </fieldset>
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}><Check size={16}/> {id ? 'Save profile' : 'Save and add references'}</button>
@@ -198,12 +203,12 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
         </div>}
       </form>}
       {section === 'references' && <div className="field-stack">
-        <div className="form-intro"><h3>Media references</h3><p>Upload an image, voice sample, or a single video with a clear face and voice.</p></div>
+        <div className="form-intro"><h3>{voiceOnly ? 'Voice references' : 'Media references'}</h3><p>{voiceOnly ? 'Upload or record clear speech from an approved speaker.' : 'Upload an image, voice sample, or a single video with a clear face and voice.'}</p></div>
         <div className={'drop-zone ' + (drag ? 'drag' : '')} onDragOver={event => { event.preventDefault(); setDrag(true) }}
           onDragLeave={() => setDrag(false)} onDrop={event => { event.preventDefault(); setDrag(false); sendFiles(event.dataTransfer.files) }}>
-          <Upload size={23}/><strong>Drop files here</strong><small>Audio, image or video · Up to 250 MB each</small>
+          <Upload size={23}/><strong>Drop files here</strong><small>{voiceOnly ? 'Audio files' : 'Audio, image or video'} · Up to {hostControls ? '250' : '48'} MB each</small>
           <button className="secondary" onClick={() => fileInput.current?.click()}>Browse files</button>
-          <input ref={fileInput} hidden multiple type="file" accept={accept} onChange={event => {
+          <input ref={fileInput} hidden multiple type="file" accept={voiceOnly ? audioAccept : accept} onChange={event => {
             if (event.target.files) sendFiles(event.target.files)
             event.target.value = ''
           }}/>
@@ -211,7 +216,7 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
         <div className="actions">
           {recording ? <button className="danger" onClick={() => recording.stop()}>Stop and upload recording</button> : <>
             <button className="secondary" disabled={busy} onClick={() => void action(() => startCapture(false))}><Mic size={16}/> Record audio</button>
-            <button className="secondary" disabled={busy} onClick={() => void action(() => startCapture(true))}><Camera size={16}/> Record video</button>
+            {!voiceOnly && <button className="secondary" disabled={busy} onClick={() => void action(() => startCapture(true))}><Camera size={16}/> Record video</button>}
           </>}
         </div>
         {recording?.stream.getVideoTracks().length ? <video className="recording-preview" autoPlay muted playsInline ref={element => { if (element) element.srcObject = recording.stream }}/> : null}
@@ -220,7 +225,7 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
           <progress aria-label={'Upload progress for ' + transfer.name} max={transfer.total || 1} value={transfer.total ? transfer.loaded : undefined}/>
           <small>{byteLabel(transfer.loaded)}{transfer.total > 0 && ' of ' + byteLabel(transfer.total) + ' · ' + Math.floor(100 * transfer.loaded / transfer.total) + '%'}</small>
         </div>)}
-        {jobs.map(job => <div className="job" key={job.id}>
+        {jobs.filter(job => !voiceOnly || job.kind === 'audio' || job.details.audio).map(job => <div className="job" key={job.id}>
           <div className="job-head"><strong>{job.filename}</strong><span className="status-tag">{job.stage}</span></div>
           <small>{byteLabel(job.bytes)} · {Math.max(0, Math.round(((job.ended ? Date.parse(job.ended) : clock) - Date.parse(job.started ?? job.submitted)) / 1000))}s</small>
           {job.error && <p className="error">{job.error}</p>}
@@ -236,7 +241,7 @@ export function Studio({ profiles, current, preferences, hostControls, onSave, o
               setNotice('Voice reference selected.')
             })}><AudioLines size={16}/> {selected?.voice_media_id === job.id ? 'Voice reference selected' : 'Use as voice reference'}</button>
           </div>}
-          {job.stage === 'ready' && !!job.details.frames?.length && <div className="frame-grid">
+          {!voiceOnly && job.stage === 'ready' && !!job.details.frames?.length && <div className="frame-grid">
             {job.details.frames.map(frame => <div key={frame}>
               <img src={assetURL(id, job.id + '/' + frame)} alt="Prepared reference frame"/>
               <small>{job.details.frame_quality?.[frame]?.width} × {job.details.frame_quality?.[frame]?.height} · Light {job.details.frame_quality?.[frame]?.brightness}/255{job.details.frame_quality?.[frame]?.face_visibility != null && ' · Face ' + Math.round(job.details.frame_quality[frame].face_visibility! * 100) + '%'}</small>

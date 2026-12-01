@@ -108,9 +108,11 @@ export function upload(profile: string, file: File, progress: (loaded: number, t
   return { result, abort: () => xhr.abort() }
 }
 
-export async function speech(profile: string, text: string, signal: AbortSignal) {
+export type VoiceTuning = { speed: number; pitch: number; volume_db: number; temperature: number; top_p: number; top_k: number; repetition_penalty: number }
+
+export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning) {
   const response = await fetch(root + '/profiles/' + profile + '/speech', { method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, tuning }) })
   if (!response.ok) throw await failure(response)
   return response.blob()
 }

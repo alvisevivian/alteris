@@ -54,6 +54,14 @@ Use **Settings → Models** to download, retry or remove optional Ollama tags. P
 
 Profiles, preferences, conversations, prepared references, voice previews and mesh assets persist under the local data directory. Duplicating a profile copies its text configuration. It requires fresh consent and media for the duplicate. Deleting a profile deletes its conversations and Studio assets.
 
+## Voice Studio
+
+Open **Voice Studio** in the top navigation. Use **Manage profile voices** to upload or record a voice reference, check the transcript, generate a preview and approve it on the existing profile. The voice is then available for both the call workspace and Voice Studio.
+
+**Text to speech** renders your script into a playable, downloadable WAV. The renderer handles long scripts in segments and joins them into one file. Pitch, speed and volume affect the exported audio. The advanced controls adjust Qwen’s sampling for new renders and replies without changing the selected profile reference.
+
+In **Voice chat**, leave **Auto-detect when I stop speaking** off to submit each turn with **Stop & send**. Turn it on to send after a short pause. After each spoken reply the microphone returns to listening. End the chat to release the microphone. The Conversation model option applies only to Voice Studio. Automatic uses the configured local model when installed and an available local conversation model otherwise. Microphone capture needs a secure browser context and permission.
+
 ## Architecture
 
 React and Vite serve a same-origin application through FastAPI. SQLite stores profiles, preferences, history and job states. PyAV uses FFmpeg libraries to decode and extract media. Whisper preprocesses and transcribes locally. Ollama streams assistant text to the browser. The browser requests cloned audio in sentence-sized segments, plays it locally and drives the WebGL avatar from the playback signal. MediaPipe derives a personalized face mesh and depth estimate from the selected reference, and WebGL applies local deformation and renders the texture.
