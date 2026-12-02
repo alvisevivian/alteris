@@ -48,8 +48,6 @@ async def reconstruct(request: Request, key: UUID):
         except BaseException:
             target.unlink(missing_ok=True)
             raise
-        if current["avatar_mesh_id"]:
-            (directory / f"avatar-{current['avatar_mesh_id']}.json").unlink(missing_ok=True)
         return await profile_by_id(db, key)
 
 
@@ -75,4 +73,56 @@ async def approve(request: Request, key: UUID):
             raise HTTPException(409, "Reconstruct an avatar before approving it.")
         await db.execute("UPDATE profiles SET face_approved=1,face_approved_at=? WHERE id=?", (now(), str(key)))
         await db.commit()
+        return await profile_by_id(db, key)
+
+@router.get("/profiles/{key}/face-assets")
+async def face_assets(request: Request, key: UUID):
+    async with database(request) as db:
+        profile = await profile_by_id(db, key)
+        if not profile["consent_likeness"]:
+            return []
+        directory = profile_dir(request.app, str(key))
+        assets = []
+        for path in directory.glob("avatar-*.json"):
+            asset = path.stem.removeprefix("avatar-")
+            assets.append({"id": asset, "created_ms": path.stat().st_mtime_ns // 1_000_000})
+        return sorted(assets, key=lambda item: item["created_ms"], reverse=True)
+
+
+@router.put("/profiles/{key}/face-assets/{asset}")
+async def select_face_asset(request: Request, key: UUID, asset: UUID):
+    async with database(request) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        profile = await profile_by_id(db, key)
+        path = profile_dir(request.app, str(key)) / f"avatar-{asset}.json"
+        if not profile["consent_likeness"] or not path.is_file():
+            raise HTTPException(404, "This face asset is unavailable.")
+        texture = json.loads(path.read_text(encoding="utf-8"))["texture"]
+        if not (path.parent / texture).is_file():
+            raise HTTPException(409, "The reference texture is missing.")
+        if profile["avatar_mesh_id"] != str(asset):
+            await db.execute("UPDATE profiles SET avatar_mesh_id=?,face_media_id=?,face_approved=0,face_approved_at=NULL WHERE id=?",
+                             (str(asset), texture, str(key)))
+        await db.commit()
+        return await profile_by_id(db, key)
+
+
+@router.delete("/profiles/{key}/face-assets/{asset}")
+async def delete_face_asset(request: Request, key: UUID, asset: UUID):
+    async with database(request) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await profile_by_id(db, key)
+        path = profile_dir(request.app, str(key)) / f"avatar-{asset}.json"
+        if not path.is_file():
+            raise HTTPException(404, "This face asset is unavailable.")
+        await db.execute("UPDATE profiles SET avatar_mesh_id=NULL,face_approved=0,face_approved_at=NULL WHERE id=? AND avatar_mesh_id=?",
+                         (str(key), str(asset)))
+        removed = path.with_suffix(".deleting")
+        path.replace(removed)
+        try:
+            await db.commit()
+        except BaseException:
+            removed.replace(path)
+            raise
+        removed.unlink(missing_ok=True)
         return await profile_by_id(db, key)

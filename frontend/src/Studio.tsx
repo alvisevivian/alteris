@@ -1,3 +1,4 @@
+import { FaceInspector } from './FaceInspector'
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Camera, Check, ChevronRight, Copy, ImagePlus, Mic, Plus, Trash2, Upload, X } from 'lucide-react'
 import { assetURL, request, upload } from './services/api'
@@ -17,14 +18,14 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 
 type Transfer = { id: string; name: string; loaded: number; total: number; stop: () => void }
 
-export function Studio({ profiles, current, preferences, hostControls, voiceOnly = false, onSave, onDelete }: {
-  profiles: Profile[]; current: Profile | undefined; preferences: Preferences; hostControls: boolean; voiceOnly?: boolean
+export function Studio({ profiles, current, preferences, hostControls, voiceOnly = false, faceOnly = false, onSave, onDelete }: {
+  profiles: Profile[]; current: Profile | undefined; preferences: Preferences; hostControls: boolean; voiceOnly?: boolean; faceOnly?: boolean
   onSave: (item: Profile) => void; onDelete: (id: string) => void
 }) {
   const [id, setId] = useState(current?.id ?? '')
   const selected = profiles.find(profile => profile.id === id)
   const [form, setForm] = useState<ProfileData>(selected ?? blank)
-  const [section, setSection] = useState<'details' | 'references' | 'voice' | 'avatar'>('details')
+  const [section, setSection] = useState<'details' | 'references' | 'voice' | 'avatar'>(faceOnly && current ? 'avatar' : 'details')
   const [jobs, setJobs] = useState<Media[]>([])
   const [transfers, setTransfers] = useState<Transfer[]>([])
   const [error, setError] = useState('')
@@ -36,6 +37,17 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
   const [sample, setSample] = useState('Hello. This is my Alteris voice preview.')
   const [voiceVersion, setVoiceVersion] = useState(selected?.voice_preview_at ?? '')
   const [voiceWorking, setVoiceWorking] = useState(false)
+  const [assets, setAssets] = useState<{ id: string; created_ms: number }[]>([])
+  const [deleteAsset, setDeleteAsset] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setAssets([]); setDeleteAsset(false)
+    if (section === 'avatar' && selected?.consent_likeness) {
+      void request<typeof assets>('/profiles/' + id + '/face-assets', 'GET', undefined, controller.signal)
+        .then(setAssets).catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    }
+    return () => controller.abort()
+  }, [section, id, selected?.avatar_mesh_id, selected?.consent_likeness])
   const [avatarDemo, setAvatarDemo] = useState(false)
   const [clock, setClock] = useState(Date.now())
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -91,7 +103,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
     setId(profile?.id ?? '')
     setForm(profile ?? blank)
     setJobs([])
-    setSection('details')
+    setSection(faceOnly && profile ? 'avatar' : 'details')
     setError('')
     setNotice('')
     setVoiceVersion(profile?.voice_preview_at ?? '')
@@ -152,7 +164,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
       <nav className="tabs" aria-label="Profile setup">
         <button aria-pressed={section === 'details'} onClick={() => setSection('details')}>Profile</button>
         <button aria-pressed={section === 'references'} disabled={!id} onClick={() => setSection('references')}>References</button>
-        <button aria-pressed={section === 'voice'} disabled={!id} onClick={() => setSection('voice')}>Voice</button>
+        {!faceOnly && <button aria-pressed={section === 'voice'} disabled={!id} onClick={() => setSection('voice')}>Voice</button>}
         {!voiceOnly && <button aria-pressed={section === 'avatar'} disabled={!id} onClick={() => setSection('avatar')}>Avatar</button>}
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
@@ -260,10 +272,20 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
       </div>}
       {section === 'avatar' && <div className="field-stack">
         <div className="form-intro"><h3>Avatar reconstruction</h3><p>Create a textured facial mesh for front-facing animation. Use a clear reference with one face.</p></div>
+        {assets.length > 0 && <label>Saved Standard faces <select value={selected?.avatar_mesh_id ?? ''} disabled={busy}
+          onChange={event => { const asset = event.target.value; void action(async () => onSave(await request<Profile>('/profiles/' + id + '/face-assets/' + asset, 'PUT'))) }}>
+          <option value="" disabled>Choose a saved face</option>
+          {assets.map(asset => <option key={asset.id} value={asset.id}>{new Date(asset.created_ms).toLocaleString()} · {asset.id.slice(0, 8)}</option>)}
+        </select></label>}
         {!selected?.face_media_id || !selected.consent_likeness ? <p className="notice">Record likeness consent and select a face in References.</p> : <>
           {selected.avatar_mesh_id && <div className="avatar-preview"><Avatar profile={id} version={selected.avatar_mesh_id} demo={avatarDemo} expression={preferences.expression_intensity} reduced={preferences.reduced_motion} fps={preferences.avatar_fps || 30}
             brightness={preferences.avatar_brightness} resolution={preferences.avatar_resolution} head={preferences.head_motion} eyes={preferences.eye_motion} blink={preferences.blinking}/></div>}
+          {selected.avatar_mesh_id && <FaceInspector profile={id} version={selected.avatar_mesh_id}/>}
           <div className="actions">
+            {hostControls && selected.avatar_mesh_id && <button className="danger" disabled={busy} onClick={() => {
+              if (!deleteAsset) { setDeleteAsset(true); return }
+              void action(async () => onSave(await request<Profile>('/profiles/' + id + '/face-assets/' + selected.avatar_mesh_id, 'DELETE')))
+            }}>{deleteAsset ? 'Confirm deletion of selected face' : 'Delete selected face'}</button>}
             <button className="primary" disabled={busy} onClick={() => void action(async () => {
               const result = await request<Profile>('/profiles/' + id + '/avatar', 'POST')
               onSave(result); setNotice('Facial mesh generated. Check the motion before approval.')

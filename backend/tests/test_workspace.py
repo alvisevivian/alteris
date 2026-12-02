@@ -114,3 +114,27 @@ def test_directed_speech_and_clone_routes_are_distinct(client, monkeypatch):
     assert calls == [(None, "it", "Calm")]
     assert not list(app.state.data_dir.glob("speech-*.wav"))
     assert set(client.get("/api/v1/voice-models").json()) == {"base-0.6b", "base-1.7b", "design-1.7b"}
+
+
+def test_saved_face_assets_keep_references_and_reset_approval(client):
+    import json
+    from uuid import uuid4
+
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_likeness": True}).json()
+    root = f"/api/v1/profiles/{profile['id']}"
+    folder = app.state.data_dir / "studio-media" / profile["id"]
+    job = str(uuid4())
+    (folder / job).mkdir(parents=True)
+    (folder / job / "frame.jpg").touch()
+    ids = [str(uuid4()), str(uuid4())]
+    for asset in ids:
+        (folder / f"avatar-{asset}.json").write_text(json.dumps({"texture": job + "/frame.jpg"}))
+    assert {a["id"] for a in client.get(root + "/face-assets").json()} == set(ids)
+    assert client.put(root + "/face-assets/" + ids[0]).json()["avatar_mesh_id"] == ids[0]
+    assert client.post(root + "/avatar-approval").json()["face_approved"]
+    assert not client.put(root + "/face-assets/" + ids[1]).json()["face_approved"]
+    assert client.delete(root + "/face-assets/" + ids[1]).json()["avatar_mesh_id"] is None
+    assert client.get(root + "/face-assets").json()[0]["id"] == ids[0]
+    client.put(root, json={"name": "Synthetic", "consent_likeness": False})
+    assert client.get(root + "/face-assets").json() == []
+    assert client.put(root + "/face-assets/" + ids[0]).status_code == 404

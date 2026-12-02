@@ -44,7 +44,7 @@ function App() {
   const [history, setHistory] = useState(false)
   const [width, setWidth] = useState(() => Number(localStorage.getItem('alteris:panel-width')) || 376)
   const [fullscreen, setFullscreen] = useState(false)
-  const [modal, setModal] = useState<'studio' | 'settings'>()
+  const [modal, setModal] = useState<'studio' | 'face' | 'settings'>()
   const [confirmThread, setConfirmThread] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const active = useRef<AbortController | null>(null)
@@ -356,6 +356,7 @@ function App() {
           <span className="connection"><Circle size={7} fill="currentColor" className={connection?.llm.ready ? 'online' : 'offline'}/>
             <span>{connection?.llm.ready ? 'Local engine online' : connection ? 'Model unavailable' : 'Connecting'}</span>
           </span>
+          <button className="secondary studio-link voice-nav" aria-label="Face Studio" disabled={!preferences} onClick={() => setModal('face')}><UserRound size={17}/> <span>Face Studio</span></button>
           <a className="secondary studio-link voice-nav" href="/voice-studio" aria-label="Voice Studio"><AudioLines size={17}/> <span>Voice Studio</span></a>
           <button className="secondary studio-button" onClick={() => setModal('studio')} disabled={!preferences}><UserRound size={15}/> <span>Profile Studio</span></button>
           <button className="icon settings-button" aria-label="Settings" onClick={() => setModal('settings')} disabled={!preferences}><SettingsIcon size={18}/></button>
@@ -490,9 +491,9 @@ function App() {
       <footer className="footer"><span><span className="footer-mark">·</span> Local processing</span><span>{preferences?.model ?? 'Ollama'}</span></footer>
       <audio ref={player} />
       {modal && preferences && <dialog ref={dialog} className="modal" onClose={() => setModal(undefined)} aria-labelledby="modal-title">
-        <div className="modal-head"><div><p>ALTERIS WORKSPACE</p><h2 id="modal-title">{modal === 'studio' ? 'Profile Studio' : 'Settings'}</h2></div>
+        <div className="modal-head"><div><p>ALTERIS WORKSPACE</p><h2 id="modal-title">{modal === 'face' ? 'Face Studio' : modal === 'studio' ? 'Profile Studio' : 'Settings'}</h2></div>
           <button className="icon" aria-label="Close dialog" autoFocus onClick={() => dialog.current?.close()}><X size={21}/></button></div>
-        {modal === 'studio' ? <Studio hostControls={access.host_controls} profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
+        {modal !== 'settings' ? <Studio faceOnly={modal === 'face'} hostControls={access.host_controls} profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
           const remaining = profiles.filter(item => item.id !== id)
           setProfiles(remaining)
           if (profileId === id) { endCall(); setProfileId(remaining[0]?.id ?? '') }

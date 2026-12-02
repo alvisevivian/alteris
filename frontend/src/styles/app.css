@@ -292,3 +292,6 @@ progress, audio { max-width: 100% }
   .voice-rendered audio { width: 100% }
   .voice-rendered div { flex-basis: 100% }
 }
+.face-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.face-comparison img, .face-comparison svg { width: 100%; background: #10131b; align-self: center }
+.face-comparison svg { touch-action: none; cursor: grab }

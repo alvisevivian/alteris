@@ -54,6 +54,7 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
   const mouthWidth = Math.abs(points[291][0] - points[61][0])
   const inner = new Set([13,14,78,95,88,178,87,317,402,318,324,308,191,80,81,82,312,311,310,415])
   const data = new Float32Array(points.length * 5)
+  gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW)
   const weights = points.map(([x, y], i) => ({
     face: i < 478 ? 1 : 0,
     lip: distance(x, y, mouthX, mouthY, mouthWidth * .62, faceWidth * .12),
@@ -65,6 +66,7 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
     frame = requestAnimationFrame(loop)
     const control = controls()
     if (now - last < 1000 / control.fps - 2) return
+    const delta = Math.min(.25, (now - last) / 1000)
     last = now
     if (!origin) { origin = now; lastReport = now }
     const time = (now - origin) / 1000
@@ -82,7 +84,7 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
     const pitch = Math.sin(time * .81) * .020 * headMotion
     const look = Math.sin(time * .95) * .009 * (control.eyes ? motion : 0)
     const energy = control.demo ? Math.max(0, Math.sin(time * 12) * Math.sin(time * 2.7)) * .7 : control.level
-    level += (energy - level) * .44
+    level += (energy - level) * (1 - Math.exp(-delta * (energy > level ? 24 : 14)))
     for (let i = 0; i < points.length; i++) {
       const [x, y, z] = points[i], w = weights[i]
       const opening = level * w.lip * faceWidth * (y >= mouthY ? .075 : -.028)
@@ -99,7 +101,7 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
     gl!.clear(gl!.COLOR_BUFFER_BIT)
     gl!.uniform1f(lighting, control.brightness)
     gl!.bindBuffer(gl!.ARRAY_BUFFER, geometry)
-    gl!.bufferData(gl!.ARRAY_BUFFER, data, gl!.DYNAMIC_DRAW)
+    gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, data)
     gl!.drawElements(gl!.TRIANGLES, indices.length, gl!.UNSIGNED_SHORT, 0)
     frames++
     if (now - lastReport >= 1500) {
