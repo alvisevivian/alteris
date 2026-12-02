@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from app.api.media import MAX_SIZE, media_dir
-from app.api.workspace import database, now, profile_by_id, row
+from app.api.workspace import database, now, profile_by_id, row, rows
 from app.engines.tts.catalog import FOLDERS, installed
-from app.engines.tts.tuning import VoiceTuning
+from app.engines.tts.tuning import Delivery, VoiceTuning
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -92,6 +92,7 @@ async def preview(request: Request, key: UUID, body: Speech):
             current = await profile_by_id(db, key)
             if not current["consent_voice"] or current["voice_media_id"] != profile["voice_media_id"]:
                 raise HTTPException(409, "The selected reference changed during generation.")
+            await db.execute("DELETE FROM voice_styles WHERE profile_id=? AND media_id=?", (str(key), profile["voice_media_id"]))
             temporary.replace(folder / "voice-preview.wav")
             await db.execute("UPDATE profiles SET voice_transcript=?,voice_approved=0,voice_approved_at=NULL,voice_preview_at=? WHERE id=?",
                              (transcript, now(), str(key)))
@@ -101,14 +102,30 @@ async def preview(request: Request, key: UUID, body: Speech):
     return {"media_id": profile["voice_media_id"], "previewed_at": now(), **metrics}
 
 
+class VoiceApproval(BaseModel):
+    delivery: Delivery | None = None
+
+
+@router.get("/profiles/{key}/voice-styles")
+async def styles(request: Request, key: UUID):
+    async with database(request) as db:
+        profile = await profile_by_id(db, key)
+        if not profile["consent_voice"]:
+            return []
+        return await rows(db, "SELECT delivery,media_id FROM voice_styles WHERE profile_id=? ORDER BY delivery", (str(key),))
+
+
 @router.post("/profiles/{key}/voice-approval")
-async def approve(request: Request, key: UUID):
+async def approve(request: Request, key: UUID, body: VoiceApproval | None = None):
     async with database(request) as db:
         await db.execute("BEGIN IMMEDIATE")
         profile = await profile_by_id(db, key)
         asset = profile["voice_media_id"]
-        if not profile["consent_voice"] or not asset or not (media_dir(request.app, str(key), asset) / "voice-preview.wav").is_file():
+        if not profile["consent_voice"] or not asset or not profile["voice_preview_at"] or not (media_dir(request.app, str(key), asset) / "voice-preview.wav").is_file():
             raise HTTPException(409, "Generate a voice preview before approving it.")
+        if body and body.delivery:
+            await db.execute("""INSERT OR REPLACE INTO voice_styles(profile_id,delivery,media_id,transcript,approved_at)
+                VALUES (?,?,?,?,?)""", (str(key), body.delivery, asset, profile["voice_transcript"] or "", now()))
         await db.execute("UPDATE profiles SET voice_approved=1,voice_approved_at=? WHERE id=?", (now(), str(key)))
         await db.commit()
         return await profile_by_id(db, key)
@@ -119,11 +136,23 @@ async def speech(request: Request, key: UUID, body: Speech):
     profile, folder, transcript = await reference(request, key)
     if not profile["voice_approved"]:
         raise HTTPException(409, "Approve the generated voice preview before using it in conversation.")
+    style = None
+    if body.tuning and body.tuning.delivery:
+        async with database(request) as db:
+            style = await row(db, "SELECT * FROM voice_styles WHERE profile_id=? AND delivery=?",
+                              (str(key), body.tuning.delivery), missing="Approve a reference for this delivery first.")
+        folder = media_dir(request.app, str(key), style["media_id"])
+        transcript = style["transcript"]
     output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
     await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning)
     try:
         async with database(request) as db:
             current = await profile_by_id(db, key)
+            if style:
+                latest = await row(db, "SELECT * FROM voice_styles WHERE profile_id=? AND delivery=?",
+                                   (str(key), style["delivery"]))
+                if latest != style:
+                    raise HTTPException(409, "The expressive reference changed during generation.")
         if (not current['consent_voice'] or not current['voice_approved'] or
                 current['voice_media_id'] != profile['voice_media_id'] or
                 current['voice_approved_at'] != profile['voice_approved_at']):

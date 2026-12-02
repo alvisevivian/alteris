@@ -1,3 +1,4 @@
+import { deliveries } from './services/api'
 import { Cinematic } from './Cinematic'
 import { FaceInspector } from './FaceInspector'
 import { useEffect, useRef, useState } from 'react'
@@ -36,6 +37,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
   const [recording, setRecording] = useState<Recording>()
   const [transcript, setTranscript] = useState('')
   const [sample, setSample] = useState('Hello. This is my Alteris voice preview.')
+  const [delivery, setDelivery] = useState('')
   const [voiceVersion, setVoiceVersion] = useState(selected?.voice_preview_at ?? '')
   const [voiceWorking, setVoiceWorking] = useState(false)
   const [assets, setAssets] = useState<{ id: string; created_ms: number }[]>([])
@@ -133,8 +135,8 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
 
   function sendFiles(files: FileList | File[]) {
     for (const file of Array.from(files)) {
-      if (voiceOnly && !/\.(wav|mp3|m4a|flac|aac|ogg|oga|opus)$/i.test(file.name)) {
-        setError('Choose an audio file. Voice Studio does not upload images or video.')
+      if (voiceOnly && !/\.(wav|mp3|m4a|flac|aac|ogg|oga|opus|mp4|mov|webm|avi|mkv)$/i.test(file.name)) {
+        setError('Choose an audio recording or a video containing the authorized speaker.')
         continue
       }
       const transfer = crypto.randomUUID()
@@ -230,9 +232,9 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
         <div className="form-intro"><h3>{voiceOnly ? 'Voice references' : 'Media references'}</h3><p>{voiceOnly ? 'Upload or record clear speech from an approved speaker.' : 'Upload an image, voice sample, or a single video with a clear face and voice.'}</p></div>
         <div className={'drop-zone ' + (drag ? 'drag' : '')} onDragOver={event => { event.preventDefault(); setDrag(true) }}
           onDragLeave={() => setDrag(false)} onDrop={event => { event.preventDefault(); setDrag(false); sendFiles(event.dataTransfer.files) }}>
-          <Upload size={23}/><strong>Drop files here</strong><small>{voiceOnly ? 'Audio files' : 'Audio, image or video'} · Up to {hostControls ? '250' : '48'} MB each</small>
+          <Upload size={23}/><strong>Drop files here</strong><small>{voiceOnly ? 'Audio or video files' : 'Audio, image or video'} · Up to {hostControls ? '250' : '48'} MB each</small>
           <button className="secondary" onClick={() => fileInput.current?.click()}>Browse files</button>
-          <input ref={fileInput} hidden multiple type="file" accept={voiceOnly ? audioAccept : accept} onChange={event => {
+          <input ref={fileInput} hidden multiple type="file" accept={voiceOnly ? audioAccept + ',.mp4,.mov,.webm,.avi,.mkv' : accept} onChange={event => {
             if (event.target.files) sendFiles(event.target.files)
             event.target.value = ''
           }}/>
@@ -319,6 +321,11 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
       {section === 'voice' && <div className="field-stack">
         <div className="form-intro"><h3>Voice preview</h3><p>Listen to a local Qwen3-TTS sample before approving this voice for conversation.</p></div>
         {!selected?.voice_media_id ? <p className="notice">Add authorized audio and select it as the voice reference in References.</p> : <>
+          <label>Delivery in this recording <select value={delivery} onChange={event => setDelivery(event.target.value)}>
+            <option value="">Default reference only</option>
+            {deliveries.map(style => <option key={style}>{style}</option>)}
+          </select></label>
+          <small>Approve distinct recordings of the same speaker to make those deliveries available in Voice Studio.</small>
           <label>Reference transcript <textarea maxLength={4000} rows={3} value={transcript} onChange={event => setTranscript(event.target.value)}/></label>
           <label>Preview text <textarea maxLength={600} rows={2} value={sample} onChange={event => setSample(event.target.value)}/></label>
           <div className="actions"><button className="primary" disabled={busy || voiceWorking || !sample.trim()} onClick={() => {
@@ -330,10 +337,11 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
               setNotice('Generated ' + metrics.audio_seconds + 's of audio in ' + (metrics.latency_ms / 1000).toFixed(1) + 's.')
             }).finally(() => setVoiceWorking(false))
           }}>{voiceWorking ? 'Generating on this computer…' : 'Generate preview'}</button>
-          <button className="secondary" disabled={busy || voiceWorking || selected.voice_approved || !voiceVersion} onClick={() => void action(async () => {
-            onSave(await request<Profile>('/profiles/' + id + '/voice-approval', 'POST'))
-            setNotice('Voice approved for conversation.')
-          })}><Check size={16}/> {selected.voice_approved ? 'Approved' : 'Approve voice'}</button></div>
+          <button className="secondary" disabled={busy || voiceWorking || (selected.voice_approved && !delivery) || !voiceVersion} onClick={() => void action(async () => {
+            onSave(await request<Profile>('/profiles/' + id + '/voice-approval', 'POST', { delivery: delivery || null }))
+            setNotice(delivery ? 'Expressive reference approved for ' + delivery + ' delivery.' : 'Voice approved for conversation.')
+            setDelivery('')
+          })}><Check size={16}/> {delivery ? 'Approve delivery reference' : selected.voice_approved ? 'Approved' : 'Approve voice'}</button></div>
           {voiceVersion && <audio controls src={assetURL(id, selected.voice_media_id + '/voice-preview.wav?v=' + encodeURIComponent(voiceVersion))}/>}
         </>}
       </div>}

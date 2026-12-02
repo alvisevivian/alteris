@@ -1,4 +1,5 @@
 from fractions import Fraction
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -6,7 +7,13 @@ from pydantic import BaseModel, Field
 from app.engines.tts.catalog import CloneModel
 
 
+Delivery = Literal["neutral", "calm", "angry", "happy", "sad", "excited", "worried", "friendly",
+                   "confident", "serious", "sarcastic", "whispering", "energetic", "dramatic",
+                   "narration", "professional", "conversational"]
+
+
 class VoiceTuning(BaseModel):
+    delivery: Delivery | None = None
     model: CloneModel = "base-0.6b"
     speed: float = Field(default=1, ge=.65, le=1.6)
     pitch: float = Field(default=0, ge=-6, le=6)

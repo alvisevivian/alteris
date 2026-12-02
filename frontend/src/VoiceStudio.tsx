@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, AudioLines, Download, FileAudio, Headphones, Mic, RotateCcw, Settings2, Square, X } from 'lucide-react'
 import { Studio } from './Studio'
 import { VoiceConversation } from './VoiceConversation'
-import { assetURL, designSpeech, health, request, savedVoiceTuning, speech } from './services/api'
+import { assetURL, deliveries, designSpeech, health, request, savedVoiceTuning, speech } from './services/api'
 import type { CloneModel, Health, Preferences, Profile, VoiceTuning } from './services/api'
 import { joinWav, splitSpeech, waveDuration } from './voiceAudio'
 
@@ -13,7 +13,7 @@ const defaultTuning: VoiceTuning = {
 type VoiceChatModel = { name: string; size: number; capabilities?: string[] }
 
 type Control = {
-  key: Exclude<keyof VoiceTuning, 'model'>; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
+  key: Exclude<keyof VoiceTuning, 'model' | 'delivery'>; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
 }
 
 const soundControls: Control[] = [
@@ -41,6 +41,7 @@ export function VoiceStudio() {
   const [chatModels, setChatModels] = useState<VoiceChatModel[]>([])
   const [chatModelChoice, setChatModelChoice] = useState('')
   const [tuning, setTuning] = useState(defaultTuning)
+  const [styles, setStyles] = useState<{ delivery: string; media_id: string }[]>([])
   const [available, setAvailable] = useState<Record<string, boolean>>({})
   const [design, setDesign] = useState(false)
   const [direction, setDirection] = useState('Speak in a calm and reassuring tone.')
@@ -55,9 +56,17 @@ export function VoiceStudio() {
   const active = useRef<AbortController | null>(null)
   const generated = useRef<string[]>([])
   const profile = profiles.find(item => item.id === profileId)
+  useEffect(() => {
+    const controller = new AbortController()
+    setStyles([])
+    if (profileId && !manage) void request<typeof styles>('/profiles/' + profileId + '/voice-styles', 'GET', undefined, controller.signal)
+      .then(setStyles).catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    return () => controller.abort()
+  }, [profileId, manage])
+  const referenceId = tuning.delivery ? styles.find(style => style.delivery === tuning.delivery)?.media_id : profile?.voice_media_id
   const designing = design && mode === 'render'
   const voiceModel = designing ? 'design-1.7b' : tuning.model ?? 'base-0.6b'
-  const canRender = Boolean(available[voiceModel] && (designing ? direction.trim() : approved(profile)))
+  const canRender = Boolean(available[voiceModel] && (designing ? direction.trim() : approved(profile) && referenceId))
   useEffect(() => {
     setTuning(savedVoiceTuning(profileId) ?? defaultTuning)
     setPresetNotice('')
@@ -263,14 +272,19 @@ export function VoiceStudio() {
             </select></label>
             <label>Delivery preset <select defaultValue="" onChange={event => { if (event.target.value) setDirection(event.target.value); event.target.value = '' }}>
               <option value="">Choose a direction</option>
-              {['Neutral','Calm','Angry','Happy','Sad','Excited','Worried','Friendly','Confident','Serious','Sarcastic','Whispering','Energetic','Dramatic','Narration','Professional','Conversational'].map(style =>
+              {deliveries.map(style =>
                 <option key={style} value={'Use a ' + style.toLowerCase() + ' delivery.'}>{style}</option>)}
             </select></label>
             <label>Voice direction <textarea maxLength={1000} value={direction} onChange={event => setDirection(event.target.value)}/></label>
             <small>Each segment designs a voice from your description. Longer scripts can vary in identity.</small>
           </> : <>
             <small>Cloning uses the selected recording for identity and delivery. Base models accept no written voice direction.</small>
-            {profile?.voice_media_id && profile.consent_voice && <label>Original reference<audio controls preload="none" src={assetURL(profile.id, profile.voice_media_id + '/reference.wav')}/></label>}
+            <label>Recorded delivery <select value={tuning.delivery ?? ''} disabled={Boolean(progress)} onChange={event => setTuning(old => ({ ...old, delivery: event.target.value || undefined }))}>
+              <option value="">Current approved reference</option>
+              {deliveries.map(style => <option key={style} value={style} disabled={!styles.some(item => item.delivery === style)}>{style}</option>)}
+            </select></label>
+            <small>Approve a recording for a delivery to enable it here.</small>
+            {referenceId && profile?.consent_voice && <label>Original reference<audio controls preload="none" src={assetURL(profile.id, referenceId + '/reference.wav')}/></label>}
             <button type="button" className="secondary" disabled={!profileId} onClick={() => {
               localStorage.setItem('alteris:voice-preset:' + profileId, JSON.stringify(tuning))
               setPresetNotice('Saved for this profile on this browser, including calls.')

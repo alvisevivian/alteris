@@ -188,7 +188,8 @@ async def profile_update(request: Request, key: UUID, body: Profile):
         data["voice_consent_at"] = (old["voice_consent_at"] or now()) if body.consent_voice else None
         data["face_consent_at"] = (old["face_consent_at"] or now()) if body.consent_likeness else None
         if not body.consent_voice:
-            data.update(voice_approved=0, voice_approved_at=None)
+            data.update(voice_approved=0, voice_approved_at=None, voice_preview_at=None)
+            await db.execute("DELETE FROM voice_styles WHERE profile_id=?", (str(key),))
         if not body.consent_likeness:
             data.update(face_approved=0, face_approved_at=None)
         await db.execute(f"UPDATE profiles SET {','.join(k+'=?' for k in data)} WHERE id=?",
@@ -216,6 +217,7 @@ async def profile_delete(request: Request, key: UUID):
         await db.execute("DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE profile_id=?)", (str(key),))
         await db.execute("DELETE FROM conversations WHERE profile_id=?", (str(key),))
         await db.execute("DELETE FROM media WHERE profile_id=?", (str(key),))
+        await db.execute("DELETE FROM voice_styles WHERE profile_id=?", (str(key),))
         await db.execute("DELETE FROM profiles WHERE id=?", (str(key),))
         await db.commit()
     await clear_profile_media(request.app, str(key))

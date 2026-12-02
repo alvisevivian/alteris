@@ -148,3 +148,40 @@ def test_unreal_requires_consent_and_explicit_stage(client):
     assert not client.get(base + "/cinematic").json()["configured"]
     assert client.post(base + "/cinematic").status_code == 409
     assert client.post(base + "/cinematic/00000000-0000-0000-0000-000000000001/frame", json={"jaw": 2}).status_code == 422
+
+
+def test_recorded_deliveries_use_the_approved_sample_and_clear_on_revocation(client, monkeypatch):
+    import sqlite3
+    from uuid import uuid4
+
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_voice": True}).json()
+    key = profile["id"]
+    root = f"/api/v1/profiles/{key}"
+    samples = []
+    calls = []
+
+    def synthesize(text, source, transcript, language, output, tuning, direction):
+        calls.append((source.parent.name, transcript))
+        output.write_bytes(b"synthetic test audio")
+        return {"audio_seconds": 1}
+
+    monkeypatch.setattr(app.state.tts, "synthesize", synthesize)
+    for delivery in ("happy", "calm"):
+        asset = str(uuid4())
+        samples.append(asset)
+        folder = app.state.data_dir / "studio-media" / key / asset
+        folder.mkdir(parents=True)
+        (folder / "reference.wav").touch()
+        with sqlite3.connect(app.state.db_path) as db:
+            db.execute("UPDATE profiles SET voice_media_id=?,voice_preview_at=NULL WHERE id=?", (asset, key))
+        assert client.post(root + "/voice-preview", json={"text": "Test", "transcript": delivery}).status_code == 200
+        assert client.post(root + "/voice-approval", json={"delivery": delivery}).status_code == 200
+    assert len(client.get(root + "/voice-styles").json()) == 2
+    assert client.post(root + "/speech", json={"text": "Test", "tuning": {"delivery": "happy"}}).status_code == 200
+    assert calls[-1] == (samples[0], "happy")
+    assert client.post(root + "/speech", json={"text": "Test", "tuning": {"delivery": "angry"}}).status_code == 404
+    assert client.post(root + "/speech", json={"text": "Test", "tuning": {"delivery": "invented"}}).status_code == 422
+    client.put(root, json={"name": "Synthetic", "consent_voice": False})
+    client.put(root, json={"name": "Synthetic", "consent_voice": True})
+    assert client.get(root + "/voice-styles").json() == []
+    assert client.post(root + "/voice-approval").status_code == 409

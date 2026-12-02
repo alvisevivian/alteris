@@ -17,3 +17,7 @@ Run `.\scripts\download-models.ps1 -AdvancedVoices` after setup to install the p
 VoiceDesign creates an original voice from the written direction and selected language. Its delivery presets populate the instruction sent to the model. Long scripts generate independent segments that can differ in identity. The four latest script renders can be played, compared and downloaded during the session. Elapsed time includes synthesis, transport and local assembly. Windows CUDA inference and listening comparisons for these optional checkpoints still require target validation.
 
 [Upstream models, supported languages and API examples](https://github.com/QwenLM/Qwen3-TTS)
+
+## Expressive recordings for a cloned speaker
+
+In Manage profile voices, upload audio or a video of the same authorized speaker. Select the prepared speech as the voice reference, generate a preview, label the delivery heard in the recording, and approve it. Repeat with another recording. Selecting a new default keeps earlier approved deliveries. In Voice Studio choose a recorded delivery and listen to its original sample alongside the generated WAV. The clone engine conditions on that sample and transcript. Similarity and emotional transfer depend on the material. Directiveness and intensity are not calibrated parameters of this model. Revoking voice consent clears all delivery approvals.

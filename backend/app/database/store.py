@@ -25,6 +25,9 @@ class Store:
                     content TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, created_at);
                 CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS voice_styles (
+                    profile_id TEXT NOT NULL, delivery TEXT NOT NULL, media_id TEXT NOT NULL,
+                    transcript TEXT NOT NULL, approved_at TEXT NOT NULL, PRIMARY KEY(profile_id, delivery));
                 CREATE TABLE IF NOT EXISTS media (
                     id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL,
                     stage TEXT NOT NULL, bytes INTEGER NOT NULL, submitted TEXT NOT NULL,
