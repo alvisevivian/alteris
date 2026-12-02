@@ -6,6 +6,7 @@
 
 class USkeletalMeshComponent;
 class UMeshComponent;
+class UWorld;
 
 class FAlterisBridgeModule final : public IModuleInterface
 {
@@ -26,4 +27,5 @@ private:
     bool UseWebRTC = false;
     float CaptureElapsed = 0.f;
     bool CharacterFound = false;
+    TWeakObjectPtr<UWorld> StageWorld;
 };

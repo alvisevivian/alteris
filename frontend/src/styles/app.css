@@ -306,3 +306,5 @@ progress, audio { max-width: 100% }
 
 .cinematic-view { position: relative }
 .cinematic-audio { position: absolute; bottom: 3rem }
+
+.cinematic-stage { position: absolute; bottom: 3rem; z-index: 3; left: 1rem }

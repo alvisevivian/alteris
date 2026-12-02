@@ -15,6 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 #include "UnrealClient.h"
 
 void FAlterisBridgeModule::StartupModule()
@@ -45,6 +46,27 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
     if (!GEngine || !GEngine->GameViewport) return true;
     UWorld* World = GEngine->GameViewport->GetWorld();
     if (!World || !World->HasBegunPlay()) return true;
+    const FString Requested = FPaths::Combine(Directory, TEXT("stage-to-load.txt"));
+    FString Map;
+    if (FFileHelper::LoadFileToString(Map, *Requested) && IFileManager::Get().Delete(*Requested))
+    {
+        if (!Map.StartsWith(TEXT("/Game/")) || !FPackageName::DoesPackageExist(Map))
+        {
+            FFileHelper::SaveStringToFile(TEXT("The selected stage was not cooked into this package."),
+                *FPaths::Combine(Directory, TEXT("error.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            return false;
+        }
+        UGameplayStatics::OpenLevel(World, FName(*Map));
+        return true;
+    }
+    if (StageWorld.Get() != World)
+    {
+        StageWorld = World;
+        FaceMorphs.Reset();
+        CurrentWeights.Reset();
+        VisibleComponents.Reset();
+        CharacterFound = false;
+    }
     if (!CharacterFound)
     {
         TArray<AActor*> Actors;

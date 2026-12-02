@@ -25,18 +25,18 @@ async def authorized(request, profile):
 async def status(request: Request, profile: UUID):
     runtime = await authorized(request, profile)
     try:
-        _, stage = runtime.binding(profile)
+        _, stages = runtime.stages(profile)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         return {"configured": False, "detail": str(exc)}
-    return {"configured": True, "stage": stage}
+    return {"configured": True, "stage": stages[0]["path"], "stages": stages}
 
 
 @router.post("")
-async def start(request: Request, profile: UUID, transport: Literal["jpeg", "webrtc"] = "jpeg"):
+async def start(request: Request, profile: UUID, transport: Literal["jpeg", "webrtc"] = "jpeg", stage: str | None = None):
     runtime = await authorized(request, profile)
     try:
         origin = request.headers.get("origin", str(request.base_url).rstrip("/")) if transport == "webrtc" else None
-        session, player_url = await runtime.start(profile, origin)
+        session, player_url = await runtime.start(profile, origin, stage)
         try:
             await authorized(request, profile)
         except HTTPException:
@@ -52,6 +52,21 @@ Morph = Literal[
     "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight", "browInnerUp",
     "browDownLeft", "browDownRight",
 ]
+
+
+class StageSelection(BaseModel):
+    stage: str = Field(min_length=1, max_length=256)
+
+
+@router.put("/{session}/stage", status_code=204)
+async def change_stage(request: Request, profile: UUID, session: UUID, body: StageSelection):
+    runtime = await authorized(request, profile)
+    try:
+        await runtime.switch_stage((str(profile), str(session)), body.stage)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 class ViewSample(BaseModel):

@@ -71,3 +71,18 @@ def test_cinematic_speech_accepts_one_clip_until_driver_reports_completion(tmp_p
     second = runtime.queue_clip(session, b"second payload")
     assert (tmp_path / f"{second}.wav").read_bytes() == b"second payload"
     assert not (tmp_path / f"{clip}.wav").exists()
+
+
+@pytest.mark.asyncio
+async def test_stage_switch_uses_only_bound_maps(tmp_path, monkeypatch):
+    from app.engines.animation.cinematic import CinematicRuntime
+
+    runtime = CinematicRuntime(tmp_path)
+    session = ("profile", "session")
+    runtime.session, runtime.folder = session, tmp_path
+    monkeypatch.setattr(runtime, "stages", lambda profile: (None, [{"path": "/Game/Maps/Bound", "name": "Bound"}]))
+    with pytest.raises(ValueError, match="not bound"):
+        await runtime.switch_stage(session, "/Game/Maps/Other")
+    assert not (tmp_path / "stage-to-load.txt").exists()
+    await runtime.switch_stage(session, "/Game/Maps/Bound")
+    assert (tmp_path / "stage-to-load.txt").read_text() == "/Game/Maps/Bound"

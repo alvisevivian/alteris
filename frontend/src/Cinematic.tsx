@@ -9,10 +9,12 @@ type Inspection = {
 
 export type CinematicHandle = { playSpeech: (audio: Blob, signal: AbortSignal, onStarted: () => void) => Promise<boolean> }
 
-export function Cinematic({ profile, pose, inspect = false, muted = false, audioHandle }: {
-  profile: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>
+export function Cinematic({ profile, stage, pose, inspect = false, muted = false, audioHandle }: {
+  profile: string; stage?: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>
 }) {
   const meter = useRef(pose)
+  const stageSelection = useRef(stage)
+  stageSelection.current = stage
   const hidden = useRef<string[]>([])
   const previewPose = useRef('neutral')
   const [poseName, setPoseName] = useState('neutral')
@@ -86,7 +88,10 @@ export function Cinematic({ profile, pose, inspect = false, muted = false, audio
     const run = async () => {
       setFrame(''); setFailed(false); setStatus('Starting the packaged Unreal stage…')
       try {
-        const result = await request<{ session: string; player_url: string | null }>(base + '?transport=' + (webRtc ? 'webrtc' : 'jpeg'), 'POST')
+        let currentStage = stageSelection.current
+        const options = new URLSearchParams({ transport: webRtc ? 'webrtc' : 'jpeg' })
+        if (currentStage) options.set('stage', currentStage)
+        const result = await request<{ session: string; player_url: string | null }>(base + '?' + options, 'POST')
         session = result.session
         if (controller.signal.aborted) return
         if (result.player_url) {
@@ -108,10 +113,21 @@ export function Cinematic({ profile, pose, inspect = false, muted = false, audio
             disconnect = undefined
           }
         }
-        const started = performance.now()
+        let started = performance.now()
         let nextInspection = 0
         let nextSpeechCheck = 0
         while (!controller.signal.aborted) {
+          const wanted = stageSelection.current
+          if (wanted && wanted !== currentStage) {
+            await request(base + '/' + session + '/stage', 'PUT', { stage: wanted }, controller.signal)
+            currentStage = wanted
+            started = performance.now()
+            setStatus("Loading the selected Unreal stage…")
+            hidden.current = []
+            setHiddenNames([]); setInspection(null)
+            speechPath.current = ''; setSpeechReady(false)
+            nextSpeechCheck = 0; nextInspection = 0
+          }
           const sample = inspect ? expressions[previewPose.current] ?? mouthShapes[previewPose.current] : meter.current?.()
           const image = await cinematicFrame(base + '/' + session + '/frame', morphTargets(sample ?? {}), controller.signal, !webRtc, hidden.current)
           if (inspect && performance.now() >= nextInspection) {

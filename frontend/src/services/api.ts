@@ -147,3 +147,11 @@ export async function analyzeLipSync(audio: Blob, language: string, signal: Abor
   form.append('file', audio, 'speech.wav')
   return request<{ cues: MouthCue[] }>('/lip-sync?language=' + encodeURIComponent(language), 'POST', form, signal)
 }
+
+export type CinematicStage = { path: string; name: string }
+export type CinematicStatus = { configured: boolean; detail?: string; stages?: CinematicStage[] }
+
+export function savedCinematicStage(profile: string, stages: CinematicStage[]) {
+  const prior = localStorage.getItem('alteris:cinematic-stage:' + profile)
+  return stages.find(stage => stage.path === prior)?.path ?? stages[0]?.path ?? ''
+}

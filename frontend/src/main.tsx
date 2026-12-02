@@ -10,8 +10,8 @@ import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { VoiceStudio } from './VoiceStudio'
-import { assetURL, analyzeLipSync, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
-import type { Health, Message, MouthCue, Preferences, Profile, Thread } from './services/api'
+import { assetURL, analyzeLipSync, savedCinematicStage, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
+import type { CinematicStage, CinematicStatus, Health, Message, MouthCue, Preferences, Profile, Thread } from './services/api'
 import { record } from './recording'
 import type { Recording } from './recording'
 import './styles/app.css'
@@ -24,7 +24,8 @@ function App() {
   const [savingMode, setSavingMode] = useState(false)
   const [access, setAccess] = useState({ shared: false, host_controls: true })
   const [connection, setConnection] = useState<Health>()
-  const [cinematicReady, setCinematicReady] = useState(false)
+  const [cinematicStages, setCinematicStages] = useState<CinematicStage[]>([])
+  const [cinematicStage, setCinematicStage] = useState("")
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [profileId, setProfileId] = useState(() => localStorage.getItem('alteris:profile') ?? '')
   const [threads, setThreads] = useState<Thread[]>([])
@@ -69,10 +70,15 @@ function App() {
   const profile = profiles.find(item => item.id === profileId)
   useEffect(() => {
     const controller = new AbortController()
-    setCinematicReady(false)
+    setCinematicStages([]); setCinematicStage("")
     if (profile?.consent_likeness) {
-      void request<{ configured: boolean }>('/profiles/' + profile.id + '/cinematic', 'GET', undefined, controller.signal)
-        .then(result => setCinematicReady(result.configured)).catch(() => {})
+      void request<CinematicStatus>('/profiles/' + profile.id + '/cinematic', 'GET', undefined, controller.signal)
+         .then(result => {
+          if (!controller.signal.aborted) {
+            setCinematicStages(result.stages ?? [])
+            setCinematicStage(savedCinematicStage(profile.id, result.stages ?? []))
+          }
+        }).catch(() => {})
     }
     return () => controller.abort()
   }, [profile?.id, profile?.consent_likeness])
@@ -439,7 +445,7 @@ function App() {
                 <span aria-hidden="true"><Circle size={6} fill="currentColor"/>{mode}<ChevronDown size={13}/></span>
                 <select aria-label="Experience mode" value={preferences?.mode ?? 'text'} disabled={!preferences || savingMode}
                   onChange={event => void changeMode(event.target.value as Preferences['mode'])}>
-                  {Object.entries(modes).map(([value, name]) => <option key={value} value={value} disabled={value === 'unreal' && !cinematicReady}>{name}</option>)}
+                  {Object.entries(modes).map(([value, name]) => <option key={value} value={value} disabled={value === 'unreal' && !cinematicStages.length}>{name}</option>)}
                 </select>
               </label>
                 <button className="icon stage-icon" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => {
@@ -447,7 +453,10 @@ function App() {
                   if (!call) setError('Full screen is unavailable in this browser.')
                   else void call.catch(issue => setError(describe(issue)))
                 }}>{fullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button></div>
-              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} pose={speechMotion} muted={muted} audioHandle={cinematicAudio}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+              {preferences?.mode === 'unreal' && !inCall && cinematicStages.length > 1 && <label className="cinematic-stage">Unreal character stage <select value={cinematicStage} onChange={event => setCinematicStage(event.target.value)}>
+                {cinematicStages.map(stage => <option key={stage.path} value={stage.path}>{stage.name}</option>)}
+              </select></label>}
+              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} stage={cinematicStage} pose={speechMotion} muted={muted} audioHandle={cinematicAudio}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
                 fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
                 head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} pose={speechMotion}/>: <div className="stage-center">
@@ -542,7 +551,7 @@ function App() {
       {modal && preferences && <dialog ref={dialog} className="modal" onClose={() => setModal(undefined)} aria-labelledby="modal-title">
         <div className="modal-head"><div><p>ALTERIS WORKSPACE</p><h2 id="modal-title">{modal === 'face' ? 'Face Studio' : modal === 'studio' ? 'Profile Studio' : 'Settings'}</h2></div>
           <button className="icon" aria-label="Close dialog" autoFocus onClick={() => dialog.current?.close()}><X size={21}/></button></div>
-        {modal !== 'settings' ? <Studio faceOnly={modal === 'face'} hostControls={access.host_controls} profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
+        {modal !== 'settings' ? <Studio faceOnly={modal === 'face'} onStageSave={(id, stage) => { if (id === profileId) setCinematicStage(stage) }} hostControls={access.host_controls} profiles={profiles} current={profile} preferences={preferences} onSave={saveProfile} onDelete={id => {
           const remaining = profiles.filter(item => item.id !== id)
           setProfiles(remaining)
           if (profileId === id) { endCall(); setProfileId(remaining[0]?.id ?? '') }

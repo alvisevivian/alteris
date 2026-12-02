@@ -24,24 +24,37 @@ class CinematicRuntime:
         self.touched = 0.0
         self.speech_clip = None
 
-    def binding(self, profile):
+    def stages(self, profile):
         manifest = self.data / "unreal-profiles.json"
         if sys.platform != "win32" or not manifest.is_file():
             raise ValueError("Install and bind a packaged Unreal 5.6 character stage on Windows first.")
         config = json.loads(manifest.read_text(encoding="utf-8-sig"))
         exe = Path(config["executable"])
-        stage = config["profiles"].get(str(profile), "")
+        entry = config["profiles"].get(str(profile), [])
         if not exe.is_absolute() or not exe.is_file() or exe.name.lower() != "alteris.exe":
             raise ValueError("The configured packaged Alteris executable is missing.")
-        if not re.fullmatch(r"/Game/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+", stage):
+        if isinstance(entry, str):
+            entry = [{"path": entry, "name": entry.rsplit("/", 1)[-1]}]
+        stages = []
+        for candidate in entry:
+            path, label = candidate["path"], candidate["name"]
+            if re.fullmatch(r"/Game/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+", path):
+                stages.append({"path": path, "name": str(label)[:100]})
+        if not stages:
             raise ValueError("This profile has no prepared Unreal stage.")
-        return exe, stage
+        return exe, stages
 
-    async def start(self, profile, origin=None):
+    def binding(self, profile, selection=None):
+        exe, stages = self.stages(profile)
+        if selection and not any(stage["path"] == selection for stage in stages):
+            raise ValueError("The requested Unreal stage is not bound to this profile.")
+        return exe, selection or stages[0]["path"]
+
+    async def start(self, profile, origin=None, selection=None):
         async with self.lock:
             if self.process is not None:
                 raise RuntimeError("Another Unreal view is open. Close it before switching.")
-            exe, stage = self.binding(profile)
+            exe, stage = self.binding(profile, selection)
             token = str(uuid4())
             folder = self.data / "unreal-sessions" / token
             folder.mkdir(parents=True)
@@ -65,6 +78,20 @@ class CinematicRuntime:
             self.touched = time.monotonic()
             self.watchdog = asyncio.create_task(self.expire(self.session))
             return token, player_url
+
+    async def switch_stage(self, session, stage):
+        async with self.lock:
+            if self.session != session:
+                raise LookupError("The Unreal session ended.")
+            _, approved = self.binding(session[0], stage)
+            if self.speech_clip and self.clip_status(session, self.speech_clip) in {"queued", "playing"}:
+                raise RuntimeError("Wait for Unreal speech to finish before changing stages.")
+            path = self.folder / "stage-to-load.txt"
+            (self.folder / "stage.json").unlink(missing_ok=True)
+            (self.folder / "speech-ready.txt").unlink(missing_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(approved, encoding="ascii")
+            temporary.replace(path)
 
     async def expire(self, session):
         while self.session == session:

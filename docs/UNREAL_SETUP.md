@@ -24,7 +24,7 @@ $binary = Get-ChildItem .\data\unreal-build -Recurse -Filter Alteris.exe | Where
 .\scripts\bind-unreal.ps1 -ProfileId $profile -Map /Game/Maps/AlterisStage -Executable $binary.FullName
 ~~~
 
-Use the production data directory, or pass -DataDirectory for a separate development database. Cook all registered maps together before switching builds. Binding records an operator-approved mapping. Verify the subject visually before using it. Refresh the workspace after binding.
+Use the production data directory, or pass -DataDirectory for a separate development database. Cook all registered maps together with -Maps. Run bind-unreal.ps1 once per map and pass -Name to give each stage a display name. Legacy single-map bindings remain valid. Face Studio can switch between registered maps during preview and saves the selection as the browser default for that profile. The call viewport offers a per-session selection before starting. The runtime travels to another cooked map inside the active preview session. Binding records an operator-approved mapping. Verify the subject visually before using it. Refresh the workspace after binding.
 
 ## Target acceptance
 
