@@ -69,7 +69,8 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
             Mouth->SetMorphTarget(FName(TEXT("jawOpen")), FMath::Clamp(FCString::Atof(*Value), 0.f, 1.f));
         }
     }
-    if (!FScreenshotRequest::IsScreenshotRequested())
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("ALTERIS_PIXEL_STREAMING")) != TEXT("1")
+        && !FScreenshotRequest::IsScreenshotRequested())
     {
         AwaitingFrame = true;
         FScreenshotRequest::RequestScreenshot(false);

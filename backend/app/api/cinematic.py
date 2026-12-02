@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -29,22 +30,24 @@ async def status(request: Request, profile: UUID):
 
 
 @router.post("")
-async def start(request: Request, profile: UUID):
+async def start(request: Request, profile: UUID, transport: Literal["jpeg", "webrtc"] = "jpeg"):
     runtime = await authorized(request, profile)
     try:
-        session = await runtime.start(profile)
+        origin = request.headers.get("origin", str(request.base_url).rstrip("/")) if transport == "webrtc" else None
+        session, player_url = await runtime.start(profile, origin)
         try:
             await authorized(request, profile)
         except HTTPException:
             await runtime.stop((str(profile), session))
             raise
-        return {"session": session}
+        return {"session": session, "player_url": player_url}
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
 class ViewSample(BaseModel):
     jaw: float = Field(default=0, ge=0, le=1)
+    include_image: bool = True
 
 
 @router.post("/{session}/frame")
@@ -52,7 +55,7 @@ async def frame(request: Request, profile: UUID, session: UUID, body: ViewSample
     runtime = await authorized(request, profile)
     key = (str(profile), str(session))
     try:
-        pixels = runtime.frame(key, body.jaw)
+        pixels = runtime.frame(key, body.jaw, body.include_image)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except (RuntimeError, OSError) as exc:

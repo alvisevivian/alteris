@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from app.engines.animation.pixel import launch_signalling, terminate
+
 
 class CinematicRuntime:
     """One local packaged UE process, leased by one browser view."""
@@ -15,6 +17,7 @@ class CinematicRuntime:
         self.data = data
         self.lock = asyncio.Lock()
         self.process = None
+        self.signalling = None
         self.session = None
         self.folder = None
         self.watchdog = None
@@ -33,7 +36,7 @@ class CinematicRuntime:
             raise ValueError("This profile has no prepared Unreal stage.")
         return exe, stage
 
-    async def start(self, profile):
+    async def start(self, profile, origin=None):
         async with self.lock:
             if self.process is not None:
                 raise RuntimeError("Another Unreal view is open. Close it before switching.")
@@ -43,17 +46,24 @@ class CinematicRuntime:
             folder.mkdir(parents=True)
             try:
                 (folder / "jaw.txt").write_text("0", encoding="ascii")
-                self.process = await asyncio.create_subprocess_exec(
-                    str(exe), stage, "-RenderOffScreen", "-Windowed",
-                    "-ResX=960", "-ResY=540", "-ForceRes", "-NoSplash", "-Unattended", cwd=exe.parent,
-                    env={**os.environ, "ALTERIS_SESSION_DIR": str(folder)})
+                player_url = None
+                args = [str(exe), stage, "-RenderOffScreen", "-Windowed", "-ResX=960", "-ResY=540",
+                        "-ForceRes", "-NoSplash", "-Unattended"]
+                env = {**os.environ, "ALTERIS_SESSION_DIR": str(folder)}
+                if origin:
+                    self.signalling, (player_url, streamer_url) = await launch_signalling(folder, token, origin)
+                    args.append(f"-PixelStreamingURL={streamer_url}")
+                    env["ALTERIS_PIXEL_STREAMING"] = "1"
+                self.process = await asyncio.create_subprocess_exec(*args, cwd=exe.parent, env=env)
             except BaseException:
+                await terminate(self.signalling)
+                self.signalling = None
                 shutil.rmtree(folder, ignore_errors=True)
                 raise
             self.session, self.folder = (str(profile), token), folder
             self.touched = time.monotonic()
             self.watchdog = asyncio.create_task(self.expire(self.session))
-            return token
+            return token, player_url
 
     async def expire(self, session):
         while self.session == session:
@@ -68,19 +78,13 @@ class CinematicRuntime:
                 return
             if self.watchdog and self.watchdog != asyncio.current_task():
                 self.watchdog.cancel()
-            if self.process.returncode is None:
-                try:
-                    self.process.terminate()
-                    await asyncio.wait_for(self.process.wait(), 5)
-                except asyncio.TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
-                except ProcessLookupError:
-                    pass
+            await terminate(self.process)
+            await terminate(self.signalling)
+            self.signalling = None
             shutil.rmtree(self.folder, ignore_errors=True)
             self.process = self.folder = self.session = self.watchdog = None
 
-    def frame(self, session, jaw):
+    def frame(self, session, jaw, include_image=True):
         if self.session != session:
             raise LookupError("The Unreal session ended.")
         self.touched = time.monotonic()
@@ -95,6 +99,10 @@ class CinematicRuntime:
         error = self.folder / "error.txt"
         if error.is_file():
             raise RuntimeError(error.read_text(encoding="utf-8-sig"))
+        if not include_image:
+            if self.signalling is not None and self.signalling.returncode is not None:
+                raise RuntimeError("The Pixel Streaming signalling server stopped.")
+            return None
         path = self.folder / "frame.jpg"
         try:
             age = time.time() - path.stat().st_mtime

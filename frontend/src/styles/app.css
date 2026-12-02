@@ -297,3 +297,7 @@ progress, audio { max-width: 100% }
 .face-comparison svg { touch-action: none; cursor: grab }
 .cinematic-view { width: 100%; height: 100%; min-height: 180px; display: grid; align-content: center; justify-items: center; gap: 8px; background: #10131b; color: white }
 .cinematic-view img { width: 100%; height: 100%; object-fit: contain }
+
+.cinematic-video { width: 100%; height: 100%; min-height: 0 }
+.cinematic-video video { width: 100%; height: 100%; object-fit: contain }
+.cinematic-view:has(.cinematic-video:not([hidden])) { grid-template-rows: minmax(0, 1fr) }

@@ -1,1 +1,23 @@
-{"FileVersion":3,"EngineAssociation":"5.6","Category":"Alteris","Description":"Local digital human presentation project. MetaHuman and ACE assets are acquired separately.","Modules":[{"Name":"Alteris","Type":"Runtime","LoadingPhase":"Default"}],"Plugins":[{"Name":"AlterisBridge","Enabled":true}]}
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.6",
+  "Category": "Alteris",
+  "Description": "Local digital human presentation project. MetaHuman and ACE assets are acquired separately.",
+  "Modules": [
+    {
+      "Name": "Alteris",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Name": "AlterisBridge",
+      "Enabled": true
+    },
+    {
+      "Name": "PixelStreaming2",
+      "Enabled": true
+    }
+  ]
+}
