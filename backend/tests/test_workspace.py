@@ -195,3 +195,20 @@ def test_scan_rejects_unconsented_or_cross_profile_sources(client):
     assert client.get(base + "/scans").json()["jobs"] == []
     r = client.post(base + "/scans", json={"media": ["00000000-0000-0000-0000-000000000001"]})
     assert r.status_code == 404
+
+
+def test_revoking_likeness_stops_active_cinematic_session(client, monkeypatch):
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_likeness": True}).json()
+    key = profile["id"]
+    runtime = app.state.cinematic
+    runtime.session = (key, "session-token")
+    stopped = []
+
+    async def stop(session=None):
+        stopped.append(session)
+        runtime.session = None
+
+    monkeypatch.setattr(runtime, "stop", stop)
+    response = client.put(f"/api/v1/profiles/{key}", json={"name": "Synthetic", "consent_likeness": False})
+    assert response.status_code == 200
+    assert stopped == [(key, "session-token")]

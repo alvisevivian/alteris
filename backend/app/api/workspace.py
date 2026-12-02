@@ -198,6 +198,9 @@ async def profile_update(request: Request, key: UUID, body: Profile):
         result = await profile_by_id(db, key)
     if not body.consent_likeness:
         await request.app.state.scans.cancel(str(key))
+        runtime = request.app.state.cinematic
+        if runtime.session and runtime.session[0] == str(key):
+            await runtime.stop(runtime.session)
     return result
 
 
@@ -224,6 +227,9 @@ async def profile_delete(request: Request, key: UUID):
         await db.execute("DELETE FROM profiles WHERE id=?", (str(key),))
         await db.commit()
     await request.app.state.scans.cancel(str(key))
+    runtime = request.app.state.cinematic
+    if runtime.session and runtime.session[0] == str(key):
+        await runtime.stop(runtime.session)
     await clear_profile_media(request.app, str(key))
 
 

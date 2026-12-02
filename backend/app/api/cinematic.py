@@ -32,7 +32,13 @@ async def status(request: Request, profile: UUID):
 async def start(request: Request, profile: UUID):
     runtime = await authorized(request, profile)
     try:
-        return {"session": await runtime.start(profile)}
+        session = await runtime.start(profile)
+        try:
+            await authorized(request, profile)
+        except HTTPException:
+            await runtime.stop((str(profile), session))
+            raise
+        return {"session": session}
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
         raise HTTPException(409, str(exc)) from exc
 
