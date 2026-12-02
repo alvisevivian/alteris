@@ -1,9 +1,12 @@
 import asyncio
 import logging
+import re
 import tempfile
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
+
+import emoji
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -59,7 +62,23 @@ async def reference(request, key):
     return profile, folder, saved["voice_transcript"] or ""
 
 
+def normalize_speech(text, language):
+    lang = language.split("-")[0]
+    if lang in emoji.LANGUAGES:
+        emoji.config.load_language(lang)
+
+    def name(_, data):
+        label = data.get(lang) or data.get("en")
+        return " " + label.strip(":").replace("_", " ") + " " if label else " "
+
+    normalized = " ".join(emoji.replace_emoji(text, replace=name).split())
+    return re.sub(r"\s+([,.!?;:])", r"\1", normalized)
+
+
 async def synthesize(request, text, source, transcript, language, output, tuning=None, direction=None):
+    text = normalize_speech(text, language)
+    if not text:
+        raise HTTPException(422, "Enter text or a supported emoji to speak.")
     try:
         await asyncio.wait_for(request.app.state.voice_slots.acquire(), timeout=120)
     except TimeoutError as exc:

@@ -225,3 +225,33 @@ def test_local_model_inventory_is_available_when_ollama_is_offline(client, monke
     assert response.status_code == 200
     assert response.json()["ollama_error"] == "Ollama is unreachable."
     assert any(model["name"] == "Qwen3-TTS 0.6B Base" for model in response.json()["assets"])
+
+
+def test_stream_auto_delivery_strips_tag_from_visible_and_saved_reply(client, monkeypatch):
+    import json
+    from uuid import uuid4
+
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic", "consent_voice": True}).json()
+    key = profile["id"]
+    thread = client.post(f"/api/v1/profiles/{key}/conversations", json={}).json()
+    import sqlite3
+
+    with sqlite3.connect(app.state.db_path) as db:
+        db.execute("UPDATE profiles SET voice_approved=1 WHERE id=?", (key,))
+        db.execute("INSERT INTO voice_styles VALUES (?, 'happy', ?, '', 'now')", (key, str(uuid4())))
+
+    async def chat(self, messages, *args):
+        assert "happy" in messages[0]["content"]
+        for part in (" [[deli", "very:", "happy]]", " Ciao!", " Come stai?"):
+            yield {"message": {"content": part}}
+
+    monkeypatch.setattr("app.engines.llm.ollama.OllamaEngine.chat", chat)
+    response = client.post(f"/api/v1/conversations/{thread['id']}/stream", json={
+        "prompt": "Ciao!", "auto_delivery": True,
+    })
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[0] == {"type": "delivery", "delivery": "happy"}
+    text = "".join(event["text"] for event in events if event["type"] == "token")
+    assert text.strip() == "Ciao! Come stai?"
+    history = client.get(f"/api/v1/conversations/{thread['id']}/messages").json()
+    assert history[-1]["content"] == text

@@ -142,6 +142,7 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
     }
     setMessages(list => [...list, { role: 'user', content: prompt }, { role: 'assistant', content: '' }])
     const currentTuning = tuningRef.current
+    let detectedDelivery: string | undefined
     let response = ''
     let buffer = ''
     let audioError: unknown
@@ -151,9 +152,10 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
     function enqueue(text: string) {
       const sentence = prepareSpokenText(text)
       if (!sentence) return
+      const selectedTuning = detectedDelivery ? { ...currentTuning, delivery: detectedDelivery } : currentTuning
       const pendingAudio = generation.then(() => {
         if (signal.aborted || audioError) return undefined
-        return speech(profile.id, sentence, signal, currentTuning)
+        return speech(profile.id, sentence, signal, selectedTuning)
       })
       generation = pendingAudio.then(() => {}, () => {})
       queue = queue.then(async () => {
@@ -166,7 +168,8 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
     }
 
     try {
-      await streamReply(thread.current, { prompt, model: selectedModel }, signal, event => {
+      await streamReply(thread.current, { prompt, model: selectedModel, auto_delivery: currentTuning.auto_delivery }, signal, event => {
+        if (event.type === 'delivery') detectedDelivery = event.delivery
         if (signal.aborted || event.type !== 'token' || !event.text) return
         response += event.text
         setMessages(list => [...list.slice(0, -1), { role: 'assistant', content: response }])

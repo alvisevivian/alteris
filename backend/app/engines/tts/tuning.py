@@ -17,6 +17,7 @@ class VoiceTuning(BaseModel):
     model: CloneModel = "base-0.6b"
     exaggeration: float = Field(default=.5, ge=0, le=1)
     guidance: float = Field(default=.5, ge=0, le=1)
+    max_pause_ms: int = Field(default=0, ge=0, le=2500)
     speed: float = Field(default=1, ge=.65, le=1.6)
     pitch: float = Field(default=0, ge=-6, le=6)
     volume_db: float = Field(default=0, ge=-12, le=6)
@@ -32,6 +33,30 @@ class VoiceTuning(BaseModel):
             'top_k': self.top_k,
             'repetition_penalty': self.repetition_penalty,
         }
+
+
+def limit_pauses(samples, rate, maximum_ms):
+    import numpy as np
+
+    width = max(1, rate // 100)
+    frames = len(samples) // width
+    if not frames:
+        return samples
+    levels = np.sqrt(np.mean(np.square(samples[:frames * width].reshape(-1, width), dtype=np.float64), axis=1))
+    threshold = min(.005, max(.0005, float(np.percentile(levels, 90)) * .035))
+    quiet = levels < threshold
+    transitions = np.flatnonzero(np.diff(np.r_[False, quiet, False]))
+    maximum = max(rate // 4, round(rate * maximum_ms / 1000))
+    keep = []
+    cursor = 0
+    for first, last in transitions.reshape(-1, 2):
+        start, end = int(first) * width, int(last) * width
+        if start == 0 or last == frames or end - start <= maximum:
+            continue
+        half = maximum // 2
+        keep.append(samples[cursor:start + half])
+        cursor = end - (maximum - half)
+    return np.concatenate([*keep, samples[cursor:]]) if keep else samples
 
 
 def render_wave(samples, rate, tuning: VoiceTuning):
@@ -78,4 +103,6 @@ def render_wave(samples, rate, tuning: VoiceTuning):
         if not frames:
             raise RuntimeError('The processed audio is too short to export.')
         samples = np.concatenate(frames)
+    if tuning.max_pause_ms:
+        samples = limit_pauses(samples, rate, tuning.max_pause_ms)
     return np.clip(samples * 10 ** (tuning.volume_db / 20), -1, 1)

@@ -37,6 +37,7 @@ function App() {
   const [speaking, setSpeaking] = useState(false)
   const [measuredFps, setMeasuredFps] = useState<number>()
   const [firstAudioMs, setFirstAudioMs] = useState<number>()
+  const [voiceTurnMs, setVoiceTurnMs] = useState<number>()
   const [speechBlocked, setSpeechBlocked] = useState(false)
   const [muted, setMuted] = useState(false)
   const mutedRef = useRef(false)
@@ -215,18 +216,26 @@ function App() {
     return result.id
   }
 
-  async function run(prompt: string, regenerate = false) {
+  async function run(prompt: string, regenerate = false, transcriptStartedAt?: number) {
     if (!profile || !preferences || active.current || (!regenerate && !prompt.trim())) return
     const controller = new AbortController()
     active.current = controller
     setPending(true); setError(''); setSpeechBlocked(false)
     const requestStarted = performance.now()
     let played = false
+    const markAudio = () => {
+      if (played || controller.signal.aborted) return
+      played = true
+      const now = performance.now()
+      setFirstAudioMs(Math.round(now - requestStarted))
+      if (transcriptStartedAt !== undefined) setVoiceTurnMs(Math.round(now - transcriptStartedAt))
+    }
     let id = thread
     let buffer = ''
     let queue = Promise.resolve()
     let generation = Promise.resolve()
     const voiceTuning = savedVoiceTuning(profile.id)
+    let detectedDelivery: string | undefined
     const play = inCall && preferences.mode !== 'text' && profile.voice_approved
     const audioController = new AbortController()
     const audioSignal = audioController.signal
@@ -234,24 +243,28 @@ function App() {
     const enqueue = (value: string) => {
       const phrase = prepareSpokenText(value)
       if (!play || !phrase || audioSignal.aborted) return
-      const pendingAudio = generation.then(() => speech(profile.id, phrase.slice(0, 600), audioSignal, voiceTuning))
+      const tuning = voiceTuning && detectedDelivery ? { ...voiceTuning, delivery: detectedDelivery } : voiceTuning
+      const pendingAudio = generation.then(async () => {
+        const blob = await speech(profile.id, phrase, audioSignal, tuning)
+        const analyze = connection?.lip_sync && (showAvatar || preferences.mode === 'unreal')
+        const cues = analyze ? analyzeLipSync(blob, profile.language, audioSignal).catch(() => undefined) : undefined
+        return { blob, cues }
+      })
       generation = pendingAudio.then(() => {}, () => {})
       queue = queue.then(async () => {
-        const blob = await pendingAudio
+        const { blob, cues } = await pendingAudio
         if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
-        if (preferences.mode === 'unreal' && await cinematicAudio.current?.playSpeech(blob, audioSignal)) return
+        if (preferences.mode === 'unreal' && await cinematicAudio.current?.playSpeech(blob, audioSignal, markAudio)) return
         if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return
         const url = URL.createObjectURL(blob)
         mouthCues.current = []
-        deliveryPose.current = deliveryMotion(voiceTuning?.delivery)
-        if (connection?.lip_sync) {
-          void analyzeLipSync(blob, profile.language, audioSignal).then(result => {
-            if (!audioSignal.aborted && audio.src === url) mouthCues.current = result.cues
-          }).catch(() => {})
-        }
+        deliveryPose.current = deliveryMotion(tuning?.delivery)
+        void cues?.then(result => {
+          if (result && !audioSignal.aborted && audio.src === url) mouthCues.current = result.cues
+        })
         audio.src = url
         audio.playbackRate = preferences.speech_speed
         audio.volume = preferences.output_volume
@@ -269,7 +282,7 @@ function App() {
           })
           try {
             await audio.play()
-            if (!played && !audioSignal.aborted) { played = true; setFirstAudioMs(Math.round(performance.now() - requestStarted)) }
+            markAudio()
           }
           catch { if (!audioSignal.aborted) { setSpeechBlocked(true); await ended }; return }
           await ended
@@ -287,7 +300,8 @@ function App() {
         return [...previous, ...(!regenerate ? [{ role: 'user' as const, content: prompt }] : []), { role: 'assistant', content: '' }]
       })
       let full = ''
-      await streamReply(id, { prompt, regenerate }, controller.signal, event => {
+      await streamReply(id, { prompt, regenerate, auto_delivery: play && voiceTuning?.auto_delivery }, controller.signal, event => {
+        if (event.type === 'delivery') detectedDelivery = event.delivery
         if (event.type !== 'token' || !event.text || controller.signal.aborted) return
         full += event.text
         setMessages(items => [...items.slice(0, -1), { role: 'assistant', content: full }])
@@ -331,11 +345,12 @@ function App() {
       const capture = await record(preferences, false, file => {
         if (generation !== callGeneration.current) return
         liveMic.current = undefined; setMic(undefined); setTranscribing(true)
+        const capturedAt = performance.now()
         const form = new FormData(); form.append('file', file)
         void request<{ text: string }>('/transcribe', 'POST', form).then(result => {
           if (generation !== callGeneration.current) return
           if (!result.text.trim()) throw new Error('No speech was detected. Try speaking closer to the microphone.')
-          if (preferences.allow_auto_send) void run(result.text)
+          if (preferences.allow_auto_send) void run(result.text, false, capturedAt)
           else { setPanel(true); setInput(result.text) }
         }).catch(issue => { if (generation === callGeneration.current) setError(describe(issue)) }).finally(() => setTranscribing(false))
       }, preferences.automatic_speech_detection)
@@ -531,7 +546,7 @@ function App() {
           const remaining = profiles.filter(item => item.id !== id)
           setProfiles(remaining)
           if (profileId === id) { endCall(); setProfileId(remaining[0]?.id ?? '') }
-        }}/> : <Settings hostControls={access.host_controls} preferences={preferences} onSave={applyPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs}/>}
+        }}/> : <Settings hostControls={access.host_controls} preferences={preferences} onSave={applyPreferences} measuredFps={measuredFps} firstAudioMs={firstAudioMs} voiceTurnMs={voiceTurnMs}/>}
       </dialog>}
     </main>
   </>

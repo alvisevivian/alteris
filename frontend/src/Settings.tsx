@@ -20,8 +20,8 @@ type Diagnostics = {
 const size = (bytes: number) => bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
 const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)', unreal: 'Cinematic (Unreal preview)' }
 
-export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostControls }: {
-  preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number; hostControls: boolean
+export function Settings({ preferences, onSave, measuredFps, firstAudioMs, voiceTurnMs, hostControls }: {
+  preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number; voiceTurnMs?: number; hostControls: boolean
 }) {
   const [form, setForm] = useState(preferences)
   const [tab, setTab] = useState('General')
@@ -218,6 +218,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
           'Voice generation': diagnostics.tts.latency_ms === undefined ? 'No data yet' : diagnostics.tts.latency_ms + ' ms · RTF ' + diagnostics.tts.real_time_factor,
           'Active media jobs': diagnostics.active_media_jobs,
           'Avatar render rate': measuredFps === undefined ? 'No data yet' : measuredFps + ' FPS',
+          'Recording end to first audio': voiceTurnMs === undefined ? 'No data yet' : voiceTurnMs + ' ms',
           'Send to first audio': firstAudioMs === undefined ? 'No data yet' : firstAudioMs + ' ms',
           Python: diagnostics.python,
         }).map(([label, value]) => <div className="data-row" key={label}><span>{label}</span><span>{value}</span></div>)}

@@ -33,3 +33,7 @@ The API dispatch and dependency resolution can be checked in the cloud. Audio qu
 [Chatterbox source and license](https://github.com/resemble-ai/chatterbox) · [Installed model release](https://huggingface.co/ResembleAI/chatterbox/tree/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18)
 
 Settings → Models can install and remove the two optional Qwen 1.7B checkpoints. Installation downloads pinned files, displays measured byte progress and verifies checksums before publishing the local model directory. Use Cancel to discard an incomplete download. Chatterbox's separate Python and CUDA environment is installed through its PowerShell script.
+
+Choose **Let the conversation model choose an approved delivery** to use an authorized expressive reference selected for the reply. Save the settings to use this option in calls. If the conversation model does not name one of the approved deliveries, Alteris uses the selected recording. The delivery tag is kept out of the conversation history. The Standard avatar and compatible Unreal morph targets use the same delivery for their expression.
+
+The optional **Maximum internal silence** control shortens long, quiet stretches within generated clips. Zero uses the original pauses. Spoken emoji names use the profile language when a translation is available. Voice shortcuts and punctuation remain in the conversation transcript. In Diagnostics, recording end to first audio measures transcription, response generation and playback when automatic sending is enabled. The measurement begins when microphone recording finishes.

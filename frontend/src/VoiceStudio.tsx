@@ -9,15 +9,16 @@ import { joinWav, splitSpeech, waveDuration } from './voiceAudio'
 
 const MAX_TEXT = 3000
 const defaultTuning: VoiceTuning = {
-  exaggeration: .5, guidance: .5, speed: 1, pitch: 0, volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
+  exaggeration: .5, guidance: .5, max_pause_ms: 0, speed: 1, pitch: 0, volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
 }
 type VoiceChatModel = { name: string; size: number; capabilities?: string[] }
 
 type Control = {
-  key: Exclude<keyof VoiceTuning, 'model' | 'delivery'>; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
+  key: Exclude<keyof VoiceTuning, 'model' | 'delivery' | 'auto_delivery'>; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
 }
 
 const soundControls: Control[] = [
+  { key: 'max_pause_ms', label: 'Maximum internal silence (0 keeps pauses)', min: 0, max: 2500, step: 250, unit: ' ms' },
   { key: 'pitch', label: 'Pitch', min: -6, max: 6, step: .5, unit: ' semitones', decimals: 1 },
   { key: 'speed', label: 'Speed', min: .65, max: 1.6, step: .05, unit: '×', decimals: 2 },
   { key: 'volume_db', label: 'Volume', min: -12, max: 6, step: 1, unit: ' dB' },
@@ -286,6 +287,9 @@ export function VoiceStudio() {
               {deliveries.map(style => <option key={style} value={style} disabled={!styles.some(item => item.delivery === style)}>{style}</option>)}
             </select></label>
             <small>Approve a recording for a delivery to enable it here.</small>
+            <label className="check"><input type="checkbox" checked={tuning.auto_delivery ?? false}
+              disabled={!styles.length} onChange={event => setTuning(old => ({ ...old, auto_delivery: event.target.checked }))}/>
+              Let the conversation model choose an approved delivery</label>
             {referenceId && profile?.consent_voice && <label>Original reference<audio controls preload="none" src={assetURL(profile.id, referenceId + '/reference.wav')}/></label>}
             <button type="button" className="secondary" disabled={!profileId} onClick={() => {
               localStorage.setItem('alteris:voice-preset:' + profileId, JSON.stringify(tuning))

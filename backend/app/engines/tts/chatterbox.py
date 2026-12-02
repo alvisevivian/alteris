@@ -72,7 +72,7 @@ class ChatterboxEngine:
             raise RuntimeError("Chatterbox did not complete local generation.") from exc
         if reply.get("error"):
             raise RuntimeError(reply["error"])
-        if tuning.pitch or tuning.speed != 1 or tuning.volume_db:
+        if tuning.pitch or tuning.speed != 1 or tuning.volume_db or tuning.max_pause_ms:
             import soundfile
 
             audio, rate = soundfile.read(output)

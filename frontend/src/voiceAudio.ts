@@ -47,12 +47,23 @@ export async function joinWav(parts: Blob[]) {
   return new Blob([header.buffer, ...segments.flatMap((part, index) => index ? [pause, part.bytes] : [part.bytes])], { type: 'audio/wav' })
 }
 
+const abbreviations = /(?:^|\s)(?:[a-z]|sig|sigra|dott|prof|ecc|es|dr|mr|mrs|ms|st|etc|vs)\.$/i
+
 export function takeSpeechPart(text: string, final = false) {
-  const sentence = text.search(/[.!?…。！？](?=\s|[^\x00-\x7f])|\n/)
-  let end = sentence >= 0 ? sentence + 1 : 0
+  let end = 0
+  for (const match of text.matchAll(/(?:[.!?…。！？]+["”»)]*(?=\s|$)|\n)/g)) {
+    const boundary = (match.index ?? 0) + match[0].length
+    const candidate = text.slice(0, boundary)
+    if (abbreviations.test(candidate.trimEnd())) continue
+    if (!final && (boundary === text.length || candidate.trim().length < 28)) continue
+    end = boundary
+    break
+  }
   if ((!end || end > 360) && text.length > 360) {
-    const at = text.lastIndexOf(' ', 360)
-    end = at > 240 ? at : 360
+    const phrase = text.slice(0, 360)
+    const clause = Math.max(phrase.lastIndexOf(', '), phrase.lastIndexOf('; '), phrase.lastIndexOf(': ')) + 1
+    const space = phrase.lastIndexOf(' ')
+    end = clause > 240 ? clause : space > 240 ? space : 360
     if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--
   }
   if (!end && final) end = text.length
@@ -79,5 +90,5 @@ export function splitSpeech(text: string) {
 }
 
 export function prepareSpokenText(text: string) {
-  return text.replace(/\p{Extended_Pictographic}/gu, ' ').replace(/[️‍]/g, '').replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim()
+  return text.replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim()
 }

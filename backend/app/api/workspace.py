@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -240,6 +241,7 @@ class ThreadCreate(BaseModel):
 class MessageIn(BaseModel):
     prompt: str = Field(default="", max_length=20000)
     regenerate: bool = False
+    auto_delivery: bool = False
     model: str | None = Field(default=None, min_length=1, max_length=150)
 
 
@@ -278,6 +280,9 @@ async def thread_delete(request: Request, key: UUID):
         await db.commit()
 
 
+DELIVERY_TAG = re.compile(r"^\[\[delivery:([a-z]+)\]\]\s*")
+
+
 @router.post("/conversations/{key}/stream")
 async def thread_stream(request: Request, key: UUID, body: MessageIn):
     ident = str(key)
@@ -313,6 +318,10 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
             async with database(request) as db:
                 await db.execute("BEGIN IMMEDIATE")
                 await row(db, "SELECT id FROM conversations WHERE id=?", (ident,), "Conversation not found.")
+                deliveries = []
+                if body.auto_delivery and profile["consent_voice"] and profile["voice_approved"]:
+                    styles = await rows(db, "SELECT delivery FROM voice_styles WHERE profile_id=?", (profile["id"],))
+                    deliveries = [style["delivery"] for style in styles]
                 history = await rows(db, """SELECT id,role,content FROM (
                     SELECT rowid AS position,id,role,content FROM messages WHERE conversation_id=?
                     ORDER BY rowid DESC LIMIT 200) ORDER BY position""", (ident,))
@@ -331,6 +340,13 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
                 await db.commit()
             system = "\n\n".join(filter(None, ["You are Alteris, a helpful conversational AI assistant. Answer naturally and clearly, follow the user’s instructions, and be concise when speaking.", config.instructions, f"Preferred response language (language code): {profile['language']}.",
                                                 profile["personality"], profile["instructions"]]))
+            if deliveries:
+                system += (
+                    "\n\nFor this spoken reply, choose a delivery matching the context: "
+                    + ", ".join(sorted(deliveries)) +
+                    ". Put [[delivery:NAME]] before your response, replacing NAME with the exact chosen delivery."
+                    " Then answer the user normally."
+                )
             messages = [{"role": "system", "content": system}]
             remaining = config.context_length * 3
             selected = []
@@ -342,17 +358,37 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
             messages.extend(reversed(selected))
             full = ""
             metrics = {}
+            prefix = "" if deliveries else None
             engine = OllamaEngine(config.ollama_url, selected_model)
             async for data in engine.chat(messages, {"temperature": config.temperature, "num_ctx": config.context_length,
                                                        "num_predict": config.max_tokens}, config.keep_alive_minutes):
                 token = data.get("message", {}).get("content", "")
                 if token:
-                    if not full:
-                        metrics["first_token_ms"] = round((asyncio.get_running_loop().time() - started) * 1000)
-                    full += token
-                    yield event("token", text=token)
+                    if prefix is not None:
+                        prefix += token
+                        probe = prefix.lstrip()
+                        is_partial = not probe or "[[delivery:".startswith(probe) or (
+                            probe.startswith("[[delivery:") and "]]" not in probe
+                        )
+                        if is_partial and len(prefix) < 64 and not data.get("done"):
+                            continue
+                        match = DELIVERY_TAG.match(probe)
+                        token = prefix
+                        if match:
+                            if match[1] in deliveries:
+                                yield event("delivery", delivery=match[1])
+                            token = probe[match.end():]
+                        prefix = None
+                    if token:
+                        if not full:
+                            metrics["first_token_ms"] = round((asyncio.get_running_loop().time() - started) * 1000)
+                        full += token
+                        yield event("token", text=token)
                 if data.get("done") and data.get("eval_duration") and data.get("eval_count"):
                     metrics["tokens_per_second"] = round(data["eval_count"] * 1e9 / data["eval_duration"], 2)
+            if prefix and prefix.strip():
+                full += prefix
+                yield event("token", text=prefix)
             if not full.strip():
                 yield event("error", message="Ollama returned an empty response. Try a higher output limit or another model.")
                 return

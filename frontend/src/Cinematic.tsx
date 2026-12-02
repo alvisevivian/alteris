@@ -7,7 +7,7 @@ type Inspection = {
   morph_targets: string[]
 }
 
-export type CinematicHandle = { playSpeech: (audio: Blob, signal: AbortSignal) => Promise<boolean> }
+export type CinematicHandle = { playSpeech: (audio: Blob, signal: AbortSignal, onStarted: () => void) => Promise<boolean> }
 
 export function Cinematic({ profile, pose, inspect = false, muted = false, audioHandle }: {
   profile: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>
@@ -30,7 +30,7 @@ export function Cinematic({ profile, pose, inspect = false, muted = false, audio
   const [failed, setFailed] = useState(false)
   const [webRtc, setWebRtc] = useState(true)
   useImperativeHandle(audioHandle, () => ({
-    async playSpeech(audio, signal) {
+    async playSpeech(audio, signal, onStarted) {
       const base = speechPath.current
       if (!base || !useUnrealAudio.current || signal.aborted) return false
       let clipPath = ''
@@ -43,7 +43,10 @@ export function Cinematic({ profile, pose, inspect = false, muted = false, audio
         const deadline = performance.now() + 125_000
         while (!signal.aborted && performance.now() < deadline) {
           const { state } = await request<{ state: string }>(clipPath, 'GET', undefined, signal)
-          if (state === 'playing') started = true
+          if (!started && (state === 'playing' || state === 'finished')) {
+            started = true
+            onStarted()
+          }
           if (state === 'finished') return true
           if (state === 'failed' || state === 'cancelled') return started
           await new Promise(resolve => setTimeout(resolve, 100))
