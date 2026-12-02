@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 
 from app.api.media import ASSETS, find_media, media_dir, profile_dir, public
 from app.api.workspace import database, profile_by_id
+from app.engines.animation.editor import editor_path
+from app.engines.animation.scan import read_job
 
 router = APIRouter(prefix="/profiles/{profile}/scans")
 
@@ -28,7 +30,7 @@ async def directory(request, profile):
 async def list_scans(request: Request, profile: UUID):
     folder = await directory(request, profile)
     engine = request.app.state.scans
-    return {"installed": bool(engine.executable()), "jobs": engine.list(folder)}
+    return {"installed": bool(engine.executable()), "editor_installed": bool(editor_path()), "jobs": engine.list(folder)}
 
 
 @router.post("", status_code=202)
@@ -63,3 +65,24 @@ async def reconstruct(request: Request, profile: UUID, body: References):
 async def cancel(request: Request, profile: UUID, job: UUID):
     await directory(request, profile)
     await request.app.state.scans.cancel(str(profile), str(job))
+
+
+@router.post("/{job}/unreal-import", status_code=202)
+async def import_mesh(request: Request, profile: UUID, job: UUID):
+    folder = (await directory(request, profile)) / str(job)
+    if not (folder / "job.json").is_file():
+        raise HTTPException(404, "Scan job not found.")
+    scan = read_job(folder)
+    if scan["stage"] != "Completed" or not scan.get("meshes"):
+        raise HTTPException(409, "Complete a multiview scan before importing a mesh.")
+    try:
+        request.app.state.scans.import_mesh(profile, folder)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"state": "Importing"}
+
+
+@router.post("/{job}/unreal-import/cancel", status_code=204)
+async def cancel_import(request: Request, profile: UUID, job: UUID):
+    await directory(request, profile)
+    await request.app.state.scans.cancel_import(str(profile), str(job))

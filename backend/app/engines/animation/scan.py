@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import psutil
 
+from app.engines.animation.editor import editor_path, read_import, run_import
+
 
 def read_job(folder):
     return json.loads((folder / "job.json").read_text(encoding="utf-8"))
@@ -80,6 +82,7 @@ def run_scan(executable, folder, inputs, stop):
 class ScanManager:
     def __init__(self):
         self.active = None
+        self.editor = None
 
     def executable(self):
         path = os.environ.get("ALTERIS_MESHROOM_BATCH")
@@ -100,7 +103,22 @@ class ScanManager:
         self.active = (profile, folder.name, task, stop)
         return status
 
+    def import_mesh(self, profile, folder):
+        editor = editor_path()
+        if not editor:
+            raise ValueError("Install Unreal Editor 5.6 or configure ALTERIS_UNREAL_ENGINE_ROOT.")
+        if self.editor and not self.editor[2].done():
+            raise ValueError("Another Unreal mesh import is active.")
+        self.editor = (str(profile), folder.name, asyncio.create_task(run_import(editor, folder)))
+
+    async def cancel_import(self, profile=None, job=None):
+        current = self.editor
+        if current and not current[2].done() and (profile is None or profile == current[0]) and (job is None or job == current[1]):
+            current[2].cancel()
+            await asyncio.gather(current[2], return_exceptions=True)
+
     async def cancel(self, profile=None, job=None):
+        await self.cancel_import(profile, job)
         active = self.active
         if active and (profile is None or profile == active[0]) and (job is None or job == active[1]):
             active[3].set()
@@ -117,5 +135,7 @@ class ScanManager:
                 with log.open("rb") as stream:
                     stream.seek(max(0, log.stat().st_size - 1200))
                     status["log"] = stream.read().decode("utf-8", errors="replace")
+            importing = bool(self.editor and self.editor[1] == status["id"] and not self.editor[2].done())
+            status["unreal"] = read_import(record.parent, importing)
             jobs.append(status)
         return sorted(jobs, key=lambda job: job["started"], reverse=True)

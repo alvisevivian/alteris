@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { request, type Media } from './services/api'
 
-type Job = { id: string; stage: string; views: number; started: number; ended?: number; log?: string; error?: string; meshes?: string[] }
-type ScanState = { installed: boolean; jobs: Job[] }
+type EditorImport = { state: string; started: number; ended?: number; meshes?: string[]; error?: string; log?: string }
+type Job = { unreal?: EditorImport | null; id: string; stage: string; views: number; started: number; ended?: number; log?: string; error?: string; meshes?: string[] }
+type ScanState = { installed: boolean; editor_installed: boolean; jobs: Job[] }
 
 export function ScanPanel({ profile, media }: { profile: string; media: Media[] }) {
   const [selected, setSelected] = useState<string[]>([])
@@ -19,7 +20,7 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
         const result = await request<ScanState>(base, 'GET', undefined, controller.signal)
         if (!controller.signal.aborted) {
           setState(result)
-          if (result.jobs.some(job => !job.ended)) timer = setTimeout(update, 1500)
+          if (result.jobs.some(job => !job.ended || job.unreal?.state === "Importing")) timer = setTimeout(update, 1500)
         }
       } catch (issue) { if (!controller.signal.aborted) setError(String(issue)) }
     }
@@ -30,6 +31,14 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
     setBusy(true); setError('')
     try {
       await request(cancel ? base + '/' + cancel + '/cancel' : base, 'POST', cancel ? undefined : { media: selected })
+      setRevision(n => n + 1)
+    } catch (issue) { setError(String(issue)) }
+    finally { setBusy(false) }
+  }
+  async function importMesh(id: string, cancel = false) {
+    setBusy(true); setError('')
+    try {
+      await request(base + '/' + id + '/unreal-import' + (cancel ? '/cancel' : ''), 'POST')
       setRevision(n => n + 1)
     } catch (issue) { setError(String(issue)) }
     finally { setBusy(false) }
@@ -48,6 +57,15 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
       <strong>{job.stage} · {job.views} views · {Math.max(0, Math.round((job.ended ?? Date.now() / 1000) - job.started))} s</strong>
       {job.error && <p>{job.error}</p>}
       {job.meshes?.map(mesh => <code key={mesh}>{mesh}</code>)}
+      {job.stage === 'Completed' && <section className="field-stack">
+        {job.unreal?.state === 'Importing' ? <button className="secondary" disabled={busy} onClick={() => void importMesh(job.id, true)}>Cancel Unreal import</button> :
+          state.editor_installed && job.unreal?.state !== 'Imported' && <button className="secondary" disabled={busy} onClick={() => void importMesh(job.id)}>Import mesh into Unreal project</button>}
+        {!state.editor_installed && <small>Unreal Editor 5.6 is required to import this scan.</small>}
+        {job.unreal && <p role="status">{job.unreal.state}{job.unreal.error && ' · ' + job.unreal.error}</p>}
+        {job.unreal?.meshes?.map(mesh => <code key={mesh}>{mesh}</code>)}
+        {job.unreal?.state === 'Imported' && <p>Create a MetaHuman Identity from the imported mesh in Unreal Editor, solve it, and conform or assemble the character. <a href="https://github.com/alvisevivian/alteris/blob/main/docs/UNREAL_SETUP.md" target="_blank" rel="noreferrer">Open the stage preparation guide</a></p>}
+        {job.unreal?.log && <details><summary>Unreal import log</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{job.unreal.log}</pre></details>}
+      </section>}
       {job.log && <details><summary>Processing log</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{job.log}</pre></details>}
       {!job.ended && <button className="secondary" disabled={busy} onClick={() => void submit(job.id)}>Cancel scan</button>}
     </div>)}

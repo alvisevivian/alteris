@@ -62,3 +62,9 @@ Build and bind the stage again. Start a Cinematic call, then click **Enable Unre
 The capability is opt-in. The UE module, vendor plugin and rig wiring require target validation. Check that the selected provider is local before committing the stage to regular use.
 
 [NVIDIA WAV input, local providers, and emotion support](https://docs.nvidia.com/ace/ace-unreal-plugin/2.5/ace-unreal-plugin-audio2face.html) · [NVIDIA MetaHuman animation setup and events](https://docs.nvidia.com/ace/ace-unreal-plugin/2.5/ace-unreal-plugin-animation.html)
+
+## Import a scan directly from Face Studio
+
+When a scan publishes a mesh and Unreal Editor 5.6 is installed, **Import mesh into Unreal project** starts the Python commandlet and shows its real status and log. It uses Unreal's Asset Import Task on the published OBJ or FBX, saving the imported mesh under /Game/AlterisScans for that profile and job. Close interactive editors for this checkout before importing so the commandlet can write its content. Use ALTERIS_UNREAL_ENGINE_ROOT when the Editor is installed outside the default UE_5.6 directory.
+
+After import, open the asset in Unreal Editor and verify scale, orientation, materials and photos. The import operation keeps the original scan available. The next step in the Epic workflow is to create and solve the MetaHuman Identity from the imported mesh. Auto-Rig requires Epic access. For offline use, bind an authorized asset that already has a compatible rig.
