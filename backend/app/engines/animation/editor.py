@@ -34,7 +34,7 @@ def read_import(folder, active):
     return value
 
 
-async def run_import(editor, folder):
+async def run_import(editor, folder, rigged=False):
     path = folder / "unreal-import.json"
     result = folder / "unreal-meshes.json"
     log = folder / "unreal-import.log"
@@ -54,7 +54,8 @@ async def run_import(editor, folder):
             process = await asyncio.create_subprocess_exec(
                 str(editor), str(ROOT / "unreal" / "Alteris.uproject"), "-run=pythonscript",
                 f"-script={ROOT / 'scripts' / 'import-unreal-scan.py'}", "-unattended", "-nop4", "-stdout",
-                env={**os.environ, "ALTERIS_UNREAL_SCAN": str(folder)}, stdout=stream, stderr=stream,
+                env={**os.environ, "ALTERIS_UNREAL_SCAN": str(folder), "ALTERIS_UNREAL_RIGGED": str(int(rigged))},
+                stdout=stream, stderr=stream,
             )
             code = await process.wait()
         if code or not result.is_file():

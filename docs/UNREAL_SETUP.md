@@ -68,3 +68,24 @@ The capability is opt-in. The UE module, vendor plugin and rig wiring require ta
 When a scan publishes a mesh and Unreal Editor 5.6 is installed, **Import mesh into Unreal project** starts the Python commandlet and shows its real status and log. It uses Unreal's Asset Import Task on the published OBJ or FBX, saving the imported mesh under /Game/AlterisScans for that profile and job. Close interactive editors for this checkout before importing so the commandlet can write its content. Use ALTERIS_UNREAL_ENGINE_ROOT when the Editor is installed outside the default UE_5.6 directory.
 
 After import, open the asset in Unreal Editor and verify scale, orientation, materials and photos. The import operation keeps the original scan available. The next step in the Epic workflow is to create and solve the MetaHuman Identity from the imported mesh. Auto-Rig requires Epic access. For offline use, bind an authorized asset that already has a compatible rig.
+
+## Local rig fitting without Epic Auto-Rig
+
+Install Blender 4.3.2 and prepare an authorized .blend template with a rigged head mesh named **AlterisHead**. Give the vertices that should follow the scan a weighted group named **AlterisFaceFit**. Use a neutral pose, an armature modifier, a UV map, and shape keys with the face and expression names supported by the bridge. Include any eyes, hair, teeth and other mesh components that should travel with the rig. The template supplies the rig, UV layout and secondary geometry.
+
+Before starting Alteris, set the paths and distance for the fit. Use the template's units. These are illustrative paths and a distance for a meter-scale template.
+
+~~~powershell
+$env:ALTERIS_BLENDER = 'C:\Program Files\Blender Foundation\Blender 4.3\blender.exe'
+$env:ALTERIS_FACE_TEMPLATE = 'D:\AlterisAssets\face-template.blend'
+$env:ALTERIS_FACE_FIT_DISTANCE = '.035'
+.\scripts\start.ps1 -App
+~~~
+
+Align the neutral scan to the template. Blender imports the Meshroom OBJ with its standard OBJ axes. A scan on a different scale or in a different coordinate system needs an affine transform in alignment.json inside its scan job directory. Use a JSON object with matrix set to a row-major 4×4 array. The fit checks spatial correspondence for the weighted region and fails if fewer than half of those vertices match. A match count reports spatial coverage. Examine the result to judge likeness and expression quality.
+
+In Face Studio, complete a scan and choose **Fit authorized local template**. Blender projects the weighted vertices onto the aligned scan, carries their offsets into the existing shape keys, exports the skinned mesh and transfers diffuse color to the template UV map. ALTERIS_FACE_BAKE_SIZE defaults to 2048. Set it to 0 for geometry-only fitting when the scan has no usable source material. After export choose **Import rigged character into Unreal** and place the imported skeletal mesh in the stage as described above. Cook and bind the map. Retaining a rig's vertex correspondence does not automatically produce a MetaHuman DNA asset. This path can use an independently licensed, pre-existing animation rig entirely locally.
+
+Cloud validation used Blender 4.3.2 with synthetic geometry. The FBX re-import retained the armature, fitted offsets and a jaw shape key, and the diffuse bake produced a readable albedo PNG. Face likeness and Unreal's FBX import require testing with the authorized template and scan.
+
+[Blender OBJ and FBX tools](https://docs.blender.org/manual/en/4.3/files/import_export.html) · [Unreal FBX morph target workflow](https://dev.epicgames.com/documentation/en-us/unreal-engine/fbx-morph-target-pipeline-in-unreal-engine)

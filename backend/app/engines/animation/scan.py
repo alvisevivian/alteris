@@ -11,6 +11,7 @@ from uuid import uuid4
 import psutil
 
 from app.engines.animation.editor import editor_path, read_import, run_import
+from app.engines.animation.rig_fit import read_fit, run_fit
 
 
 def read_job(folder):
@@ -83,6 +84,7 @@ class ScanManager:
     def __init__(self):
         self.active = None
         self.editor = None
+        self.fit = None
 
     def executable(self):
         path = os.environ.get("ALTERIS_MESHROOM_BATCH")
@@ -103,13 +105,24 @@ class ScanManager:
         self.active = (profile, folder.name, task, stop)
         return status
 
-    def import_mesh(self, profile, folder):
+    def fit_rig(self, profile, folder, source, config):
+        if self.fit and not self.fit[2].done():
+            raise ValueError("An offline rig fit is already active.")
+        self.fit = (str(profile), folder.name, asyncio.create_task(run_fit(config, folder, source)))
+
+    async def cancel_fit(self, profile=None, job=None):
+        current = self.fit
+        if current and not current[2].done() and (profile is None or profile == current[0]) and (job is None or job == current[1]):
+            current[2].cancel()
+            await asyncio.gather(current[2], return_exceptions=True)
+
+    def import_mesh(self, profile, folder, rigged=False):
         editor = editor_path()
         if not editor:
             raise ValueError("Install Unreal Editor 5.6 or configure ALTERIS_UNREAL_ENGINE_ROOT.")
         if self.editor and not self.editor[2].done():
             raise ValueError("Another Unreal mesh import is active.")
-        self.editor = (str(profile), folder.name, asyncio.create_task(run_import(editor, folder)))
+        self.editor = (str(profile), folder.name, asyncio.create_task(run_import(editor, folder, rigged)))
 
     async def cancel_import(self, profile=None, job=None):
         current = self.editor
@@ -119,6 +132,7 @@ class ScanManager:
 
     async def cancel(self, profile=None, job=None):
         await self.cancel_import(profile, job)
+        await self.cancel_fit(profile, job)
         active = self.active
         if active and (profile is None or profile == active[0]) and (job is None or job == active[1]):
             active[3].set()
@@ -137,5 +151,7 @@ class ScanManager:
                     status["log"] = stream.read().decode("utf-8", errors="replace")
             importing = bool(self.editor and self.editor[1] == status["id"] and not self.editor[2].done())
             status["unreal"] = read_import(record.parent, importing)
+            fitting = bool(self.fit and self.fit[1] == status["id"] and not self.fit[2].done())
+            status["fit"] = read_fit(record.parent, fitting)
             jobs.append(status)
         return sorted(jobs, key=lambda job: job["started"], reverse=True)

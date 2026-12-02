@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { request, type Media } from './services/api'
 
 type EditorImport = { state: string; started: number; ended?: number; meshes?: string[]; error?: string; log?: string }
-type Job = { unreal?: EditorImport | null; id: string; stage: string; views: number; started: number; ended?: number; log?: string; error?: string; meshes?: string[] }
-type ScanState = { installed: boolean; editor_installed: boolean; jobs: Job[] }
+type Fit = { state: string; mesh?: string; albedo?: string; matched_vertices?: number; eligible_vertices?: number; error?: string; log?: string }
+type Job = { fit?: Fit | null; unreal?: EditorImport | null; id: string; stage: string; views: number; started: number; ended?: number; log?: string; error?: string; meshes?: string[] }
+type ScanState = { installed: boolean; editor_installed: boolean; rig_fit_configured: boolean; jobs: Job[] }
 
 export function ScanPanel({ profile, media }: { profile: string; media: Media[] }) {
   const [selected, setSelected] = useState<string[]>([])
@@ -20,7 +21,7 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
         const result = await request<ScanState>(base, 'GET', undefined, controller.signal)
         if (!controller.signal.aborted) {
           setState(result)
-          if (result.jobs.some(job => !job.ended || job.unreal?.state === "Importing")) timer = setTimeout(update, 1500)
+          if (result.jobs.some(job => !job.ended || job.unreal?.state === "Importing" || job.fit?.state === "Fitting")) timer = setTimeout(update, 1500)
         }
       } catch (issue) { if (!controller.signal.aborted) setError(String(issue)) }
     }
@@ -35,10 +36,18 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
     } catch (issue) { setError(String(issue)) }
     finally { setBusy(false) }
   }
-  async function importMesh(id: string, cancel = false) {
+  async function importMesh(id: string, cancel = false, rigged = false) {
     setBusy(true); setError('')
     try {
-      await request(base + '/' + id + '/unreal-import' + (cancel ? '/cancel' : ''), 'POST')
+      await request(base + '/' + id + '/unreal-import' + (cancel ? '/cancel' : rigged ? '?rigged=true' : ''), 'POST')
+      setRevision(n => n + 1)
+    } catch (issue) { setError(String(issue)) }
+    finally { setBusy(false) }
+  }
+  async function fitRig(id: string, cancel = false) {
+    setBusy(true); setError('')
+    try {
+      await request(base + '/' + id + '/rig-fit' + (cancel ? '/cancel' : ''), 'POST')
       setRevision(n => n + 1)
     } catch (issue) { setError(String(issue)) }
     finally { setBusy(false) }
@@ -58,6 +67,15 @@ export function ScanPanel({ profile, media }: { profile: string; media: Media[] 
       {job.error && <p>{job.error}</p>}
       {job.meshes?.map(mesh => <code key={mesh}>{mesh}</code>)}
       {job.stage === 'Completed' && <section className="field-stack">
+        {state.rig_fit_configured && <section className="field-stack">
+          <h4>Offline rig fitting</h4>
+          <button className="secondary" disabled={busy || job.unreal?.state === 'Importing'}
+            onClick={() => void fitRig(job.id, job.fit?.state === 'Fitting')}>{job.fit?.state === 'Fitting' ? 'Cancel offline fit' : 'Fit authorized local template'}</button>
+          {job.fit && <p role="status">{job.fit.state}{job.fit.error && ' · ' + job.fit.error}</p>}
+          {job.fit?.mesh && <p>{job.fit.matched_vertices} / {job.fit.eligible_vertices} face vertices matched. <code>{job.fit.mesh}</code></p>}
+          {job.fit?.state === 'Rig exported' && state.editor_installed && <button className="secondary" disabled={busy || job.unreal?.state === 'Importing'} onClick={() => void importMesh(job.id, false, true)}>Import rigged character into Unreal</button>}
+          {job.fit?.log && <details><summary>Blender fit log</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{job.fit.log}</pre></details>}
+        </section>}
         {job.unreal?.state === 'Importing' ? <button className="secondary" disabled={busy} onClick={() => void importMesh(job.id, true)}>Cancel Unreal import</button> :
           state.editor_installed && job.unreal?.state !== 'Imported' && <button className="secondary" disabled={busy} onClick={() => void importMesh(job.id)}>Import mesh into Unreal project</button>}
         {!state.editor_installed && <small>Unreal Editor 5.6 is required to import this scan.</small>}
