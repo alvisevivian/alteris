@@ -212,3 +212,16 @@ def test_revoking_likeness_stops_active_cinematic_session(client, monkeypatch):
     response = client.put(f"/api/v1/profiles/{key}", json={"name": "Synthetic", "consent_likeness": False})
     assert response.status_code == 200
     assert stopped == [(key, "session-token")]
+
+
+def test_local_model_inventory_is_available_when_ollama_is_offline(client, monkeypatch):
+    import httpx
+
+    async def offline(self):
+        raise httpx.ConnectError("unavailable")
+
+    monkeypatch.setattr("app.engines.llm.ollama.OllamaEngine.models", offline)
+    response = client.get("/api/v1/models")
+    assert response.status_code == 200
+    assert response.json()["ollama_error"] == "Ollama is unreachable."
+    assert any(model["name"] == "Qwen3-TTS 0.6B Base" for model in response.json()["assets"])

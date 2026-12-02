@@ -6,6 +6,7 @@ import type { Preferences } from './services/api'
 
 type Inventory = {
   ollama: { name: string; size: number; capabilities?: string[] }[]
+  ollama_error?: string | null
   assets: { name: string; installed: boolean; size: number }[]
   packages: Record<string, string | null>
   disk_free: number
@@ -168,6 +169,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
       </>}
       {tab === 'Models' && <>
         <div className="form-intro"><h3>Models and storage</h3><p>{models ? size(models.disk_free) + ' available on the models drive.' : 'Checking local model files…'}</p></div>
+        {models?.ollama_error && <p className="notice" role="status">{models.ollama_error} Speech and face model status remains available.</p>}
         {models?.assets.map(item => <div className="data-row" key={item.name}><span>{item.name}</span><span>{item.installed ? size(item.size) : 'Missing weights'}</span></div>)}
         <label>Local Ollama endpoint <input type="url" maxLength={160} readOnly={!hostControls} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
         <label>Ollama model tag <input placeholder="e.g. qwen3.5:9b" value={downloadName} onChange={event => setDownloadName(event.target.value)} maxLength={150}/></label>

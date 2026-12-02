@@ -66,9 +66,9 @@ async def models(request: Request):
     try:
         config = await get_settings(request)
         installed = await OllamaEngine(config.ollama_url, config.model).models()
-    except httpx.HTTPError as error:
-        raise HTTPException(503, "Ollama is unreachable.") from error
-    return {"ollama": installed, **engine_status(request)}
+    except httpx.HTTPError:
+        return {"ollama": [], "ollama_error": "Ollama is unreachable.", **engine_status(request)}
+    return {"ollama": installed, "ollama_error": None, **engine_status(request)}
 
 
 @router.get("/diagnostics")
