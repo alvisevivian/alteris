@@ -12,6 +12,16 @@ Cinematic is an opt-in Windows integration for a locally cooked character and ma
 
 [Mesh to MetaHuman from mesh](https://dev.epicgames.com/documentation/en-us/metahuman/from-mesh) · [Identity from capture footage](https://dev.epicgames.com/documentation/en-us/metahuman/from-video-footage) · [MetaHuman licensing](https://www.metahuman.com/en-US/license)
 
+## Generate a stage around a prepared character
+
+After importing the offline rig or assembling a MetaHuman, copy the asset path from Unreal's Content Browser. Close any existing editor for this checkout, then use the stage authoring script. For example, replace the character path below with the path to your asset.
+
+~~~powershell
+.\scripts\create-unreal-stage.ps1 -Character /Game/Characters/BP_ApprovedCharacter -Map /Game/Maps/AlterisStage
+~~~
+
+The script creates a level, places the character, assigns the AlterisSubject tag and adds a Player 0 camera, focus point and two lights. It uses a head socket or bounds to frame the character. It assumes the character faces +X and leaves existing levels in place. Review the active camera if the imported rig faces another direction. Follow the optional NVIDIA Blueprint setup below to attach Audio2Face to a prepared actor.
+
 ## Package and bind on Windows
 
 Run in PowerShell from the checkout after saving the level. Replace the example map and select the intended profile from the printed list. The launcher defaults to the standard UE_5.6 installation. Pass -UnrealEngineRoot for another installation.

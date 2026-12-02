@@ -305,7 +305,10 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
               onStageSave?.(id, event.target.value)
             }}>{cinematic.stages?.map(stage => <option value={stage.path} key={stage.path}>{stage.name}</option>)}</select></label>}
             <button className="secondary" onClick={() => setPreviewUnreal(v => !v)}>{previewUnreal ? 'Close Unreal preview' : 'Preview cooked stage'}</button>
-            {previewUnreal && <Cinematic key={id} profile={id} stage={cinematicStage} inspect/>}</> : <small>{cinematic.detail}</small>}
+            {previewUnreal && <div className={selected?.face_media_id ? "face-comparison" : undefined}>
+              {selected?.face_media_id && <img src={assetURL(id, selected.face_media_id)} alt="Selected face reference"/>}
+              <Cinematic key={id} profile={id} stage={cinematicStage} inspect/>
+            </div>}</> : <small>{cinematic.detail}</small>}
         </section>}
         {assets.length > 0 && <label>Saved Standard faces <select value={selected?.avatar_mesh_id ?? ''} disabled={busy}
           onChange={event => { const asset = event.target.value; void action(async () => onSave(await request<Profile>('/profiles/' + id + '/face-assets/' + asset, 'PUT'))) }}>
