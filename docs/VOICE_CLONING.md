@@ -7,3 +7,13 @@ In Profile Studio, record explicit voice permission. Upload or record clear spee
 Generate a sample, listen, and approve it. Choose Voice-only, Performance or Cinematic mode and start a call to hear approved cloned speech. Selecting a different reference, generating another preview, or clearing consent invalidates approval.
 
 Voice generation uses one selected reference per profile. Qwen caches the loaded model and last voice prompt. Inference is incremental by sentence or long phrase. Measured speed and current limits are in the [README](../README.md#validation).
+
+## Local model selection
+
+The default Qwen3-TTS Base 0.6B and optional Base 1.7B clone an approved reference. Both accept speaker audio and optionally its transcript. Choose an expressive recording of the authorized speaker to condition the clone. The Base API has no instruction input. Pitch, speed and gain are waveform processing. Temperature, top P, top K and repetition penalty affect sampling.
+
+Run `.\scripts\download-models.ps1 -AdvancedVoices` after setup to install the pinned Apache-2.0 Qwen 1.7B Base and VoiceDesign checkpoints. Voice Studio reads installed weight files independently of Ollama. Only one Qwen checkpoint and its speaker prompt are cached at a time. In Voice Studio, choose a clone model and save its controls to use them in calls with this profile on this browser.
+
+VoiceDesign creates an original voice from the written direction and selected language. Its delivery presets populate the instruction sent to the model. Long scripts generate independent segments that can differ in identity. The four latest script renders can be played, compared and downloaded during the session. Elapsed time includes synthesis, transport and local assembly. Windows CUDA inference and listening comparisons for these optional checkpoints still require target validation.
+
+[Upstream models, supported languages and API examples](https://github.com/QwenLM/Qwen3-TTS)

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import tempfile
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
@@ -11,6 +12,7 @@ from starlette.background import BackgroundTask
 
 from app.api.media import MAX_SIZE, media_dir
 from app.api.workspace import database, now, profile_by_id, row
+from app.engines.tts.catalog import FOLDERS, installed
 from app.engines.tts.tuning import VoiceTuning
 
 router = APIRouter()
@@ -56,12 +58,12 @@ async def reference(request, key):
     return profile, folder, saved["voice_transcript"] or ""
 
 
-async def synthesize(request, text, source, transcript, language, output, tuning=None):
+async def synthesize(request, text, source, transcript, language, output, tuning=None, direction=None):
     if request.app.state.voice_slots.locked():
         raise HTTPException(429, "Voice generation is busy. Try again when the current request finishes.")
     try:
         async with request.app.state.voice_slots:
-            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning))
+            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning, direction))
             try:
                 metrics = await asyncio.shield(task)
             except asyncio.CancelledError:
@@ -83,7 +85,7 @@ async def preview(request: Request, key: UUID, body: Speech):
     profile, folder, transcript = await reference(request, key)
     transcript = body.transcript if body.transcript is not None else transcript
     temporary = folder / f"{uuid4()}.wav"
-    metrics = await synthesize(request, body.text, folder / "reference.wav", transcript, profile["language"], temporary)
+    metrics = await synthesize(request, body.text, folder / "reference.wav", transcript, profile["language"], temporary, body.tuning)
     try:
         async with database(request) as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -129,5 +131,24 @@ async def speech(request: Request, key: UUID, body: Speech):
     except BaseException:
         output.unlink(missing_ok=True)
         raise
+    return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(output.unlink, missing_ok=True))
+
+@router.get("/voice-models")
+async def voice_models(request: Request):
+    return {key: installed(request.app.state.models_dir, key) for key in FOLDERS}
+
+
+class DesignedSpeech(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    direction: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    language: Literal["en", "it", "fr", "de", "es", "pt", "zh", "ja", "ko", "ru"] = "en"
+    tuning: VoiceTuning = Field(default_factory=VoiceTuning)
+
+
+@router.post("/voice-design/speech")
+async def design(request: Request, body: DesignedSpeech):
+    output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
+    await synthesize(request, body.text, None, "", body.language, output, body.tuning, body.direction)
     return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
                         background=BackgroundTask(output.unlink, missing_ok=True))

@@ -7,7 +7,7 @@ import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { VoiceStudio } from './VoiceStudio'
-import { assetURL, health, request, speech, streamReply } from './services/api'
+import { assetURL, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
 import type { Health, Message, Preferences, Profile, Thread } from './services/api'
 import { record } from './recording'
 import type { Recording } from './recording'
@@ -218,7 +218,7 @@ function App() {
       queue = queue.then(async () => {
         if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
-        const blob = await speech(profile.id, phrase.slice(0, 600), audioSignal)
+        const blob = await speech(profile.id, phrase.slice(0, 600), audioSignal, savedVoiceTuning(profile.id))
         if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return

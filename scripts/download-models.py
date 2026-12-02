@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 from pathlib import Path
 from urllib.request import urlopen
@@ -41,7 +42,16 @@ def verified(path, revision, names):
 
 def main():
     ROOT.mkdir(exist_ok=True)
-    for repo, revision, folder, required in SPEECH:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--advanced-voices", action="store_true")
+    choices = list(SPEECH)
+    if parser.parse_args().advanced_voices:
+        from app.engines.tts.catalog import REQUIRED, FOLDERS
+        choices.extend([
+            ("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3", FOLDERS["base-1.7b"], REQUIRED),
+            ("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "5ecdb67327fd37bb2e042aab12ff7391903235d3", FOLDERS["design-1.7b"], REQUIRED),
+        ])
+    for repo, revision, folder, required in choices:
         path = ROOT / folder
         if not verified(path, revision, required):
             snapshot_download(repo, revision=revision, local_dir=path, max_workers=3, force_download=True)

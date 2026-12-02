@@ -92,3 +92,25 @@ def test_shared_login_uses_local_records_without_remote_deletion(tmp_path, monke
             assert client.delete(url, headers=local).status_code == 204
     finally:
         app.middleware_stack = None
+
+
+def test_directed_speech_and_clone_routes_are_distinct(client, monkeypatch):
+    import wave
+
+    calls = []
+
+    def synthesize(text, reference, transcript, language, output, tuning, direction):
+        calls.append((reference, language, direction))
+        with wave.open(str(output), "wb") as stream:
+            stream.setparams((1, 2, 24000, 0, "NONE", ""))
+            stream.writeframes(bytes(480))
+        return {"audio_seconds": .01}
+
+    monkeypatch.setattr(app.state.tts, "synthesize", synthesize)
+    url = "/api/v1/voice-design/speech"
+    assert client.post(url, json={"text": "Test", "direction": "   "}).status_code == 422
+    response = client.post(url, json={"text": "Ciao", "direction": "Calm", "language": "it"})
+    assert response.status_code == 200 and response.content.startswith(b"RIFF")
+    assert calls == [(None, "it", "Calm")]
+    assert not list(app.state.data_dir.glob("speech-*.wav"))
+    assert set(client.get("/api/v1/voice-models").json()) == {"base-0.6b", "base-1.7b", "design-1.7b"}

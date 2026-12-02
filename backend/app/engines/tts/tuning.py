@@ -3,7 +3,11 @@ from fractions import Fraction
 from pydantic import BaseModel, Field
 
 
+from app.engines.tts.catalog import CloneModel
+
+
 class VoiceTuning(BaseModel):
+    model: CloneModel = "base-0.6b"
     speed: float = Field(default=1, ge=.65, le=1.6)
     pitch: float = Field(default=0, ge=-6, le=6)
     volume_db: float = Field(default=0, ge=-12, le=6)

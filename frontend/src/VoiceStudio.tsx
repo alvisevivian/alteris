@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, AudioLines, Download, FileAudio, Headphones, Mic, RotateCcw, Settings2, Square, X } from 'lucide-react'
 import { Studio } from './Studio'
 import { VoiceConversation } from './VoiceConversation'
-import { health, request, speech } from './services/api'
-import type { Health, Preferences, Profile, VoiceTuning } from './services/api'
-import { joinWav, splitSpeech } from './voiceAudio'
+import { assetURL, designSpeech, health, request, savedVoiceTuning, speech } from './services/api'
+import type { CloneModel, Health, Preferences, Profile, VoiceTuning } from './services/api'
+import { joinWav, splitSpeech, waveDuration } from './voiceAudio'
 
 const MAX_TEXT = 3000
 const defaultTuning: VoiceTuning = {
@@ -13,7 +13,7 @@ const defaultTuning: VoiceTuning = {
 type VoiceChatModel = { name: string; size: number; capabilities?: string[] }
 
 type Control = {
-  key: keyof VoiceTuning; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
+  key: Exclude<keyof VoiceTuning, 'model'>; label: string; min: number; max: number; step: number; unit?: string; decimals?: number
 }
 
 const soundControls: Control[] = [
@@ -41,20 +41,34 @@ export function VoiceStudio() {
   const [chatModels, setChatModels] = useState<VoiceChatModel[]>([])
   const [chatModelChoice, setChatModelChoice] = useState('')
   const [tuning, setTuning] = useState(defaultTuning)
+  const [available, setAvailable] = useState<Record<string, boolean>>({})
+  const [design, setDesign] = useState(false)
+  const [direction, setDirection] = useState('Speak in a calm and reassuring tone.')
+  const [language, setLanguage] = useState('en')
+  const [presetNotice, setPresetNotice] = useState('')
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<{ completed: number; total: number }>()
-  const [audio, setAudio] = useState<{ url: string; filename: string }>()
+  const [renders, setRenders] = useState<{ url: string; filename: string; model: string; elapsed: number; duration: number; settings: string }[]>([])
   const [manage, setManage] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const active = useRef<AbortController | null>(null)
-  const generated = useRef('')
+  const generated = useRef<string[]>([])
   const profile = profiles.find(item => item.id === profileId)
+  const designing = design && mode === 'render'
+  const voiceModel = designing ? 'design-1.7b' : tuning.model ?? 'base-0.6b'
+  const canRender = Boolean(available[voiceModel] && (designing ? direction.trim() : approved(profile)))
+  useEffect(() => {
+    setTuning(savedVoiceTuning(profileId) ?? defaultTuning)
+    setPresetNotice('')
+  }, [profileId])
   const automaticModel = chatModels.find(item => item.name === chatStatus?.llm.required_model)?.name ?? chatModels[0]?.name
   const chatModel = chatModels.find(item => item.name === chatModelChoice)?.name ?? automaticModel
 
   useEffect(() => {
     const controller = new AbortController()
+    void request<Record<string, boolean>>('/voice-models', 'GET', undefined, controller.signal)
+      .then(setAvailable).catch(issue => { if (!controller.signal.aborted) setError(errorText(issue)) })
     void Promise.all([
       request<Profile[]>('/profiles', 'GET', undefined, controller.signal),
       request<Preferences>('/settings', 'GET', undefined, controller.signal),
@@ -69,7 +83,7 @@ export function VoiceStudio() {
     return () => {
       controller.abort()
       active.current?.abort()
-      if (generated.current) URL.revokeObjectURL(generated.current)
+      generated.current.forEach(url => URL.revokeObjectURL(url))
     }
   }, [])
 
@@ -102,9 +116,9 @@ export function VoiceStudio() {
   }, [manage])
 
   function clearAudio() {
-    if (generated.current) URL.revokeObjectURL(generated.current)
-    generated.current = ''
-    setAudio(undefined)
+    generated.current.forEach(url => URL.revokeObjectURL(url))
+    generated.current = []
+    setRenders([])
   }
 
   function cancel() {
@@ -124,25 +138,33 @@ export function VoiceStudio() {
   }
 
   async function render() {
-    if (!profile || !approved(profile) || !text.trim() || active.current) return
+    if (!canRender || !text.trim() || active.current) return
     const controller = new AbortController()
     active.current = controller
-    setError(''); clearAudio()
+    setError('')
+    const started = performance.now()
     const parts = splitSpeech(text)
     setProgress({ completed: 0, total: parts.length })
     try {
       const clips: Blob[] = []
       for (const part of parts) {
-        const clip = await speech(profile.id, part, controller.signal, tuning)
+        const clip = designing ? await designSpeech(part, direction, language, tuning, controller.signal)
+          : await speech(profile!.id, part, controller.signal, tuning)
         if (controller.signal.aborted) return
         clips.push(clip)
         setProgress({ completed: clips.length, total: parts.length })
       }
       const result = await joinWav(clips)
       if (controller.signal.aborted) return
-      generated.current = URL.createObjectURL(result)
-      const slug = profile.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'alteris'
-      setAudio({ url: generated.current, filename: slug + '-voice.wav' })
+      const duration = await waveDuration(result)
+      if (controller.signal.aborted) return
+      const url = URL.createObjectURL(result)
+      generated.current.unshift(url)
+      if (generated.current.length > 4) URL.revokeObjectURL(generated.current.pop()!)
+      const filename = (designing ? 'designed' : profile!.name.replace(/[^\p{L}\p{N}-]+/gu, '-')) + '-voice.wav'
+      const settings = JSON.stringify({ ...tuning, ...(designing ? { direction, language } : { language: profile!.language }) })
+      setRenders(old => [{ url, filename, model: voiceModel, elapsed: (performance.now() - started) / 1000, duration, settings }, ...old].slice(0, 4))
+
     } catch (issue) { if (!controller.signal.aborted) setError(errorText(issue)) }
     finally {
       if (active.current === controller) { active.current = null; setProgress(undefined) }
@@ -193,7 +215,7 @@ export function VoiceStudio() {
         {!chatModelChoice && chatStatus && !chatStatus.llm.ready && <small>The default model is unavailable. Voice Studio is using an installed local model.</small>}
       </div>}
       {error && <p className="error voice-error" role="alert">{error}</p>}
-      {preferences && !approved(profile) && <p className="notice voice-error">Select an approved voice, or open Manage profile voices to upload a reference, generate a preview and approve it.</p>}
+      {preferences && !designing && !approved(profile) && <p className="notice voice-error">Select an approved voice, or open Manage profile voices to upload a reference, generate a preview and approve it.</p>}
       <div className="voice-grid">
         {mode === 'render' ? <section className="voice-panel" aria-labelledby="text-to-speech">
           <div className="voice-panel-head"><div><h2 id="text-to-speech">Text to speech</h2><p>Type exactly what you want the selected voice to say.</p></div></div>
@@ -205,7 +227,7 @@ export function VoiceStudio() {
               <small>{text.length} / {MAX_TEXT}</small>
               <div className="actions">
                 {progress ? <button type="button" className="secondary" onClick={cancel}><Square size={15}/> Cancel</button> :
-                  <button className="primary" disabled={!approved(profile) || !text.trim()}><AudioLines size={17}/> Render voice</button>}
+                  <button className="primary" disabled={!canRender || !text.trim()}><AudioLines size={17}/> Render voice</button>}
               </div>
             </div>
           </form>
@@ -213,11 +235,11 @@ export function VoiceStudio() {
             <progress aria-label="Audio rendering progress" value={progress.completed} max={progress.total}/>
             <span>{progress.completed} of {progress.total} audio segments rendered</span>
           </div>}
-          {audio && <div className="voice-rendered">
-            <div><strong>Rendered audio</strong><small>{audio.filename}</small></div>
+          {renders.map(audio => <div key={audio.url} className="voice-rendered">
+            <div><strong>Rendered audio</strong><small>{audio.model} · {audio.duration.toFixed(2)} s audio · {audio.elapsed.toFixed(2)} s elapsed · {(audio.elapsed / audio.duration).toFixed(2)}× elapsed/audio</small><details><summary>Applied settings</summary><code>{audio.settings}</code></details></div>
             <audio aria-label="Rendered audio preview" controls src={audio.url}/>
             <a className="secondary studio-link" href={audio.url} download={audio.filename}><Download size={16}/> Download WAV</a>
-          </div>}
+          </div>)}
         </section> : profile && preferences && approved(profile) && !manage ?
           <VoiceConversation key={profile.id} profile={profile} preferences={preferences} tuning={tuning} health={chatStatus} model={chatModel}/> :
           <section className="voice-panel"><div className="voice-panel-head"><div><h2>Voice chat</h2><p>Choose an approved profile voice to start.</p></div></div></section>}
@@ -226,6 +248,35 @@ export function VoiceStudio() {
             <button className="icon" aria-label="Reset voice controls" title="Reset voice controls" disabled={Boolean(progress)}
               onClick={() => setTuning(defaultTuning)}><RotateCcw size={17}/></button>
           </div>
+          <label>Speech model <select disabled={Boolean(progress)} value={voiceModel} onChange={event => {
+            const id = event.target.value
+            setDesign(id === 'design-1.7b')
+            if (id !== 'design-1.7b') setTuning(old => ({ ...old, model: id as CloneModel }))
+          }}>
+            {Object.entries({ 'base-0.6b': 'Qwen Base 0.6B · clone', 'base-1.7b': 'Qwen Base 1.7B · clone',
+              ...(mode === 'render' ? { 'design-1.7b': 'Qwen VoiceDesign 1.7B · original voice' } : {}) }).map(([id, name]) =>
+              <option key={id} value={id} disabled={!available[id]}>{name}{available[id] ? '' : ' · weights missing'}</option>)}
+          </select></label>
+          {designing ? <>
+            <label>Language <select value={language} onChange={event => setLanguage(event.target.value)}>
+              {['en','it','de','fr','es','pt','ru','zh','ja','ko'].map(code => <option key={code}>{code}</option>)}
+            </select></label>
+            <label>Delivery preset <select defaultValue="" onChange={event => { if (event.target.value) setDirection(event.target.value); event.target.value = '' }}>
+              <option value="">Choose a direction</option>
+              {['Neutral','Calm','Angry','Happy','Sad','Excited','Worried','Friendly','Confident','Serious','Sarcastic','Whispering','Energetic','Dramatic','Narration','Professional','Conversational'].map(style =>
+                <option key={style} value={'Use a ' + style.toLowerCase() + ' delivery.'}>{style}</option>)}
+            </select></label>
+            <label>Voice direction <textarea maxLength={1000} value={direction} onChange={event => setDirection(event.target.value)}/></label>
+            <small>Each segment designs a voice from your description. Longer scripts can vary in identity.</small>
+          </> : <>
+            <small>Cloning uses the selected recording for identity and delivery. Base models accept no written voice direction.</small>
+            {profile?.voice_media_id && profile.consent_voice && <label>Original reference<audio controls preload="none" src={assetURL(profile.id, profile.voice_media_id + '/reference.wav')}/></label>}
+            <button type="button" className="secondary" disabled={!profileId} onClick={() => {
+              localStorage.setItem('alteris:voice-preset:' + profileId, JSON.stringify(tuning))
+              setPresetNotice('Saved for this profile on this browser, including calls.')
+            }}>Save clone settings for calls</button>
+            {presetNotice && <small role="status">{presetNotice}</small>}
+          </>}
           {soundControls.map(slider)}
           <details>
             <summary>Advanced synthesis</summary>

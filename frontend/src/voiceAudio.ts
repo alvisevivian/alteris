@@ -24,6 +24,11 @@ function readPcmWave(file: ArrayBuffer): PcmWave {
   return { bytes, rate }
 }
 
+export async function waveDuration(blob: Blob) {
+  const { bytes, rate } = readPcmWave(await blob.arrayBuffer())
+  return bytes.byteLength / (2 * rate)
+}
+
 export async function joinWav(parts: Blob[]) {
   if (parts.length === 1) return parts[0]
   if (!parts.length) throw new Error('No audio was rendered.')

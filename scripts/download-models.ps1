@@ -1,12 +1,14 @@
 [CmdletBinding()]
-param([string]$OllamaModel = 'qwen3.5:9b', [switch]$SkipOllama)
+param([string]$OllamaModel = 'qwen3.5:9b', [switch]$SkipOllama, [switch]$AdvancedVoices)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $python = Join-Path $root '.venv\Scripts\python.exe'
 if (!(Test-Path $python)) { throw 'Run setup.ps1 first.' }
 $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
-& $python (Join-Path $PSScriptRoot 'download-models.py')
+$options = @()
+if ($AdvancedVoices) { $options += '--advanced-voices' }
+& $python (Join-Path $PSScriptRoot 'download-models.py') @options
 if ($LASTEXITCODE) { throw 'Required model verification or download failed. Re-run this script to retry.' }
 if (!$SkipOllama) {
     $installed = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5
