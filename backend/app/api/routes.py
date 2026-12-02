@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, Field
 
 from app.api.workspace import get_settings
+from app.engines.tts.catalog import REQUIRED
 from app.engines.llm.ollama import OllamaEngine
 
 router = APIRouter()
@@ -26,7 +27,9 @@ def engine_status(request):
             packages[package] = None
     manifests = [
         ("Whisper Small", "whisper-small", ("model.bin", "config.json", "tokenizer.json")),
-        ("Qwen3-TTS 0.6B Base", "qwen3-tts-0.6b", ("model.safetensors", "speech_tokenizer/model.safetensors", "config.json")),
+        ("Qwen3-TTS 0.6B Base", "qwen3-tts-0.6b", REQUIRED),
+        ("Qwen3-TTS 1.7B Base", "qwen3-tts-1.7b", REQUIRED),
+        ("Qwen3-TTS 1.7B VoiceDesign", "qwen3-tts-design-1.7b", REQUIRED),
     ]
     assets = []
     for name, folder, required in manifests:

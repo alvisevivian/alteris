@@ -1,3 +1,4 @@
+import { Waveform } from './Waveform'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, AudioLines, Download, FileAudio, Headphones, Mic, RotateCcw, Settings2, Square, X } from 'lucide-react'
 import { Studio } from './Studio'
@@ -246,7 +247,7 @@ export function VoiceStudio() {
           </div>}
           {renders.map(audio => <div key={audio.url} className="voice-rendered">
             <div><strong>Rendered audio</strong><small>{audio.model} · {audio.duration.toFixed(2)} s audio · {audio.elapsed.toFixed(2)} s elapsed · {(audio.elapsed / audio.duration).toFixed(2)}× elapsed/audio</small><details><summary>Applied settings</summary><code>{audio.settings}</code></details></div>
-            <audio aria-label="Rendered audio preview" controls src={audio.url}/>
+            <Waveform url={audio.url}/><audio aria-label="Rendered audio preview" controls src={audio.url}/>
             <a className="secondary studio-link" href={audio.url} download={audio.filename}><Download size={16}/> Download WAV</a>
           </div>)}
         </section> : profile && preferences && approved(profile) && !manage ?

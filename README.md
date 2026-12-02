@@ -20,7 +20,7 @@ Text-only skips speech and avatar rendering. Voice-only plays cloned speech duri
 
 ## Quick start
 
-Use Windows 11, Python 3.12, a current Node.js LTS and a running Ollama service. Install the NVIDIA driver for CUDA 12.8 and an NVIDIA GPU supported by the pinned PyTorch build. The RTX 5090 with 32 GB VRAM and 64 GB system RAM is the tested configuration. Initial setup needs network access and enough disk space for the CUDA runtime, weights and Ollama models. The runtime works without paid AI API credentials.
+Use Windows 11, Python 3.12, a current Node.js LTS and a running Ollama service. Install the NVIDIA driver for CUDA 12.8 and an NVIDIA GPU supported by the pinned PyTorch build. The target configuration is an RTX 5090 with 32 GB VRAM and 64 GB system RAM. The experimental Unreal path and the optional 1.7B voice models still require validation on that hardware. Initial setup needs network access and enough disk space for the CUDA runtime, weights and Ollama models. The runtime works without paid AI API credentials.
 
 From the checkout in PowerShell:
 
@@ -49,7 +49,7 @@ Use **Settings → Models** to download, retry or remove optional Ollama tags. P
 1. Create a profile and enter the preferred language, speaking style and system instructions. Record consent for each likeness or voice you have permission to reproduce.
 2. Upload images, audio or video in **References**, or record using the browser’s local microphone and camera. A single video can supply both a voice reference and facial frames. The Studio shows upload bytes, file preparation stages, and actual quality readings. Pick a voice reference and an image independently. A profile picture is optional and separate from the reconstructed face.
 3. In **Voice**, confirm or correct the transcript, generate a sample and listen. Approve the voice if it is suitable. A new reference or generated preview requires fresh approval.
-4. In **Avatar**, choose a front-facing reference with one visible face and generate the mesh. Preview movement and approve the result. Select Performance or Cinematic in **Settings → General** to show the avatar during a call.
+4. In **Avatar**, choose a front-facing reference with one visible face and generate the mesh. Preview movement and approve the result. Select Standard or Standard (high quality) as the experience mode to show the avatar during a call. Face Studio provides shape editing and mesh inspection.
 5. Start a call and use the microphone to record a turn. Speech is transcribed locally. By default, review it in the composer before sending. Audio settings can submit the transcript automatically and end an active turn when speech stops. The microphone check records a disposable sample you can play before the call.
 
 Profiles, preferences, conversations, prepared references, voice previews and mesh assets persist under the local data directory. Duplicating a profile copies its text configuration. It requires fresh consent and media for the duplicate. Deleting a profile deletes its conversations and Studio assets.
@@ -58,7 +58,7 @@ Profiles, preferences, conversations, prepared references, voice previews and me
 
 Open **Voice Studio** in the top navigation. Use **Manage profile voices** to upload or record a voice reference, check the transcript, generate a preview and approve it on the existing profile. The voice is then available for both the call workspace and Voice Studio.
 
-**Text to speech** renders your script into a playable, downloadable WAV. The renderer handles long scripts in segments and joins them into one file. Pitch, speed and volume affect the exported audio. The advanced controls adjust Qwen’s sampling for new renders and replies without changing the selected profile reference.
+**Text to speech** renders your script into a playable, downloadable WAV. The renderer handles long scripts in segments and joins them into one file. Pitch, speed and volume affect the exported audio. The advanced controls adjust Qwen’s sampling for new renders and replies. The Base 1.7B clone and VoiceDesign 1.7B models are optional. VoiceDesign generates a new voice from written direction. Approved expressive recordings can be selected as reference for a clone. Voice Studio displays waveforms for generated clips.
 
 In **Voice chat**, leave **Auto-detect when I stop speaking** off to submit each turn with **Stop & send**. Turn it on to send after a short pause. After each spoken reply the microphone returns to listening. End the chat to release the microphone. The Conversation model option applies only to Voice Studio. Automatic uses the configured local model when installed and an available local conversation model otherwise. Microphone capture needs a secure browser context and permission.
 
@@ -66,7 +66,7 @@ In **Voice chat**, leave **Auto-detect when I stop speaking** off to submit each
 
 React and Vite serve a same-origin application through FastAPI. SQLite stores profiles, preferences, history and job states. PyAV uses FFmpeg libraries to decode and extract media. Whisper preprocesses and transcribes locally. Ollama streams assistant text to the browser. The browser requests cloned audio in sentence-sized segments, plays it locally and drives the WebGL avatar from the playback signal. MediaPipe derives a personalized face mesh and depth estimate from the selected reference, and WebGL applies local deformation and renders the texture.
 
-Qwen3-TTS uses the original project's voice-clone model and an NVIDIA CUDA build of PyTorch. The Face Landmarker is Google's MediaPipe model. Face reconstruction runs locally on CPU and animation runs in the client browser. The optional pre-existing Unreal bridge is independent of the WebGL path.
+Qwen3-TTS uses the original project's voice-clone model and an NVIDIA CUDA build of PyTorch. The Face Landmarker is Google's MediaPipe model. Face reconstruction runs locally on CPU and animation runs in the client browser. The experimental Unreal 5.6 path can preview a manually prepared, packaged character stage on Windows. It requires the setup and validation described in [Unreal setup](docs/UNREAL_SETUP.md).
 
 - [Qwen3-TTS source and technical documentation](https://github.com/QwenLM/Qwen3-TTS)
 - [faster-whisper implementation](https://github.com/SYSTRAN/faster-whisper)

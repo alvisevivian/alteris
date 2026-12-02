@@ -146,13 +146,19 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
     let buffer = ''
     let audioError: unknown
     let queue = Promise.resolve()
+    let generation = Promise.resolve()
 
     function enqueue(text: string) {
       const sentence = prepareSpokenText(text)
       if (!sentence) return
+      const pendingAudio = generation.then(() => {
+        if (signal.aborted || audioError) return undefined
+        return speech(profile.id, sentence, signal, currentTuning)
+      })
+      generation = pendingAudio.then(() => {}, () => {})
       queue = queue.then(async () => {
-        if (signal.aborted || audioError) return
-        const clip = await speech(profile.id, sentence, signal, currentTuning)
+        const clip = await pendingAudio
+        if (!clip) return
         if (signal.aborted) return
         setPhase('speaking')
         await playVoice(current.context, clip, signal)

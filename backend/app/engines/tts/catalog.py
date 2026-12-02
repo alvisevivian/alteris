@@ -13,4 +13,5 @@ REQUIRED = ("config.json", "model.safetensors", "generation_config.json", "merge
 
 
 def installed(root, model):
-    return all((root / FOLDERS[model] / name).is_file() for name in REQUIRED)
+    return all((root / FOLDERS[model] / name).is_file() and (root / FOLDERS[model] / name).stat().st_size > 0
+               for name in REQUIRED)
