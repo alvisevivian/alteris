@@ -12,6 +12,7 @@ from starlette.background import BackgroundTask
 
 from app.api.media import MAX_SIZE, media_dir
 from app.api.workspace import database, now, profile_by_id, row, rows
+from app.engines.animation.lipsync import analyze, executable
 from app.engines.tts.catalog import FOLDERS, installed
 from app.engines.tts.tuning import Delivery, VoiceTuning
 
@@ -184,3 +185,27 @@ async def design(request: Request, body: DesignedSpeech):
     await synthesize(request, body.text, None, "", body.language, output, body.tuning, body.direction)
     return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
                         background=BackgroundTask(output.unlink, missing_ok=True))
+
+
+@router.post("/lip-sync")
+async def lip_sync(request: Request, file: UploadFile = File(...), language: str = "en"):
+    tool = executable(request.app.state.data_dir)
+    if not tool.is_file():
+        raise HTTPException(503, "The optional local lip-sync analyzer is not installed.")
+    with tempfile.TemporaryDirectory(dir=request.app.state.data_dir) as folder:
+        source = Path(folder) / "speech.wav"
+        size = 0
+        with source.open("wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 25 * 1024 * 1024:
+                    raise HTTPException(413, "The audio clip exceeds 25 MB.")
+                target.write(chunk)
+        try:
+            async with request.app.state.lip_sync_slots:
+                return {"cues": await analyze(tool, source, language.split("-")[0])}
+        except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+            logger.warning("Lip-sync analysis failed: %s", exc)
+            raise HTTPException(503, "The local lip-sync analyzer could not process this audio.") from exc
+        finally:
+            await file.close()

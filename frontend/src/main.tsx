@@ -9,8 +9,8 @@ import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { VoiceStudio } from './VoiceStudio'
-import { assetURL, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
-import type { Health, Message, Preferences, Profile, Thread } from './services/api'
+import { assetURL, analyzeLipSync, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
+import type { Health, Message, MouthCue, Preferences, Profile, Thread } from './services/api'
 import { record } from './recording'
 import type { Recording } from './recording'
 import './styles/app.css'
@@ -53,6 +53,7 @@ function App() {
   const active = useRef<AbortController | null>(null)
   const responseAudio = useRef<AbortController | null>(null)
   const player = useRef<HTMLAudioElement>(null)
+  const mouthCues = useRef<MouthCue[]>([])
   const audioContext = useRef<AudioContext | undefined>(undefined)
   const meter = useRef<AnalyserNode | undefined>(undefined)
   const samples = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512))
@@ -92,7 +93,8 @@ function App() {
       liveCamera.current?.getTracks().forEach(track => track.stop())
       liveMic.current?.cancel()
       active.current?.abort()
-      responseAudio.current?.abort()
+      mouthCues.current = []
+    responseAudio.current?.abort()
       void audioContext.current?.close().catch(() => {})
     }
   }, [])
@@ -238,6 +240,12 @@ function App() {
         const audio = player.current
         if (!audio) return
         const url = URL.createObjectURL(blob)
+        mouthCues.current = []
+        if (connection?.lip_sync) {
+          void analyzeLipSync(blob, profile.language, audioSignal).then(result => {
+            if (!audioSignal.aborted && audio.src === url) mouthCues.current = result.cues
+          }).catch(() => {})
+        }
         audio.src = url
         audio.playbackRate = preferences.speech_speed
         audio.volume = preferences.output_volume
@@ -355,6 +363,11 @@ function App() {
 
   function speechLevel() {
     if (!meter.current || player.current?.paused || mutedRef.current) return 0
+    if (mouthCues.current.length && player.current) {
+      const time = player.current.currentTime
+      const cue = mouthCues.current.find(item => item.start <= time && time < item.end)
+      if (cue) return ({ A: .05, B: .18, C: .45, D: .85, E: .65, F: .45, G: .12, H: .55, X: 0 } as Record<string, number>)[cue.value] ?? 0
+    }
     meter.current.getByteTimeDomainData(samples.current)
     let sum = 0
     for (const sample of samples.current) sum += ((sample - 128) / 128) ** 2

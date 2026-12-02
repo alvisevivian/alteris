@@ -13,3 +13,9 @@ Open Face Studio from the call toolbar. Select or create a profile, record autho
 The inspector displays the actual triangulation and relative-depth landmarks. Use front, side, three-quarter, free orbit, pan, zoom and surface lighting. Rotating a front-facing reconstruction reveals its limited coverage. The undeformed capture texture is available in the frontal inspection view. Head and jaw width, chin length, nose width, eye spacing and lip fullness deform the lightweight mesh in real time. Undo or redo changes, reset to the original geometry, or save a new face variant and approve it. Original texture coordinates remain attached during deformation.
 
 For a local multiview scan and the operator-prepared, rigged Unreal stage, see [Unreal setup](UNREAL_SETUP.md).
+
+## Optional local lip sync
+
+Run `.\scripts\install-lipsync.ps1` on Windows and restart Alteris to install Rhubarb Lip Sync 1.14.0. During calls the browser sends each generated speech clip to the local analyzer while playback starts. The resulting mouth-cue timings drive the lightweight avatar and the Cinematic jaw envelope when available. English uses PocketSphinx and Italian and other languages use Rhubarb's language-independent phonetic recognizer. Until analysis completes, the audio envelope drives the mouth. The approximation varies jaw opening and does not provide a complete viseme rig, tongue, or teeth animation.
+
+[Upstream Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync/tree/v1.14.0)

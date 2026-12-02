@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, Field
 
 from app.api.workspace import get_settings
+from app.engines.animation.lipsync import executable
 from app.engines.tts.catalog import REQUIRED
 from app.engines.llm.ollama import OllamaEngine
 
@@ -56,7 +57,8 @@ async def health(request: Request):
     return {"status": "ready" if llm.get("ready") else "degraded", "llm": llm,
             "animation_bridge": await request.app.state.bridge.readiness(),
             "speech_recognition": bool(local["packages"]["faster-whisper"] and local["assets"][0]["installed"]),
-            "voice_cloning": bool(local["packages"]["qwen-tts"] and local["assets"][1]["installed"])}
+            "voice_cloning": bool(local["packages"]["qwen-tts"] and local["assets"][1]["installed"]),
+            "lip_sync": executable(request.app.state.data_dir).is_file()}
 
 
 @router.get("/models")

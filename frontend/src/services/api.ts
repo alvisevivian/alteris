@@ -4,6 +4,7 @@ export type Health = {
   animation_bridge: { ready: boolean; error?: string }
   speech_recognition: boolean
   voice_cloning: boolean
+  lip_sync?: boolean
 }
 export type ProfileData = {
   name: string; language: string; description: string; personality: string; instructions: string
@@ -138,4 +139,11 @@ export async function cinematicFrame(path: string, jaw: number, signal: AbortSig
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jaw }) })
   if (!response.ok) throw await failure(response)
   return response.status === 204 ? undefined : response.blob()
+}
+
+export type MouthCue = { start: number; end: number; value: string }
+export async function analyzeLipSync(audio: Blob, language: string, signal: AbortSignal) {
+  const form = new FormData()
+  form.append('file', audio, 'speech.wav')
+  return request<{ cues: MouthCue[] }>('/lip-sync?language=' + encodeURIComponent(language), 'POST', form, signal)
 }

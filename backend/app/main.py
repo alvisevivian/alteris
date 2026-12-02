@@ -127,6 +127,7 @@ async def lifespan(app: FastAPI):
     app.state.media_slots = asyncio.Semaphore(2)
     app.state.transcription_slots = asyncio.Semaphore(1)
     app.state.voice_slots = asyncio.Semaphore(1)
+    app.state.lip_sync_slots = asyncio.Semaphore(1)
     app.state.active_conversations = set()
     app.state.last_inference, app.state.last_stt, app.state.last_tts = {}, None, {}
     yield
