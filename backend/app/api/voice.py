@@ -59,24 +59,27 @@ async def reference(request, key):
 
 
 async def synthesize(request, text, source, transcript, language, output, tuning=None, direction=None):
-    if request.app.state.voice_slots.locked():
-        raise HTTPException(429, "Voice generation is busy. Try again when the current request finishes.")
     try:
-        async with request.app.state.voice_slots:
-            task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning, direction))
+        await asyncio.wait_for(request.app.state.voice_slots.acquire(), timeout=120)
+    except TimeoutError as exc:
+        raise HTTPException(503, "Voice generation is busy. Try again shortly.") from exc
+    try:
+        task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning, direction))
+        try:
+            metrics = await asyncio.shield(task)
+        except asyncio.CancelledError:
             try:
-                metrics = await asyncio.shield(task)
-            except asyncio.CancelledError:
-                try:
-                    await asyncio.shield(task)
-                finally:
-                    output.unlink(missing_ok=True)
-                raise
-            request.app.state.last_tts = metrics
+                await asyncio.shield(task)
+            finally:
+                output.unlink(missing_ok=True)
+            raise
+        request.app.state.last_tts = metrics
     except Exception as exc:
         output.unlink(missing_ok=True)
         logger.exception("Voice generation failed")
         raise HTTPException(503, "Qwen3-TTS generation failed. Check local model readiness and the application logs.") from exc
+    finally:
+        request.app.state.voice_slots.release()
     return metrics
 
 
