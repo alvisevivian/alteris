@@ -1,3 +1,4 @@
+import { Cinematic } from './Cinematic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Circle, History, Maximize, Mic, MicOff, Minimize, PanelRight, Phone, PhoneOff,
@@ -14,13 +15,14 @@ import type { Recording } from './recording'
 import './styles/app.css'
 
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error)
-const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)' }
+const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)', unreal: 'Cinematic (Unreal preview)' }
 
 function App() {
   const [preferences, setPreferences] = useState<Preferences>()
   const [savingMode, setSavingMode] = useState(false)
   const [access, setAccess] = useState({ shared: false, host_controls: true })
   const [connection, setConnection] = useState<Health>()
+  const [cinematicReady, setCinematicReady] = useState(false)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [profileId, setProfileId] = useState(() => localStorage.getItem('alteris:profile') ?? '')
   const [threads, setThreads] = useState<Thread[]>([])
@@ -59,6 +61,15 @@ function App() {
   const timeline = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const profile = profiles.find(item => item.id === profileId)
+  useEffect(() => {
+    const controller = new AbortController()
+    setCinematicReady(false)
+    if (profile?.consent_likeness) {
+      void request<{ configured: boolean }>('/profiles/' + profile.id + '/cinematic', 'GET', undefined, controller.signal)
+        .then(result => setCinematicReady(result.configured)).catch(() => {})
+    }
+    return () => controller.abort()
+  }, [profile?.id, profile?.consent_likeness])
   const previewRef = useCallback((element: HTMLVideoElement | null) => { if (element && camera) element.srcObject = camera }, [camera])
 
   useEffect(() => {
@@ -341,6 +352,14 @@ function App() {
     void createThread().catch(issue => setError(describe(issue)))
   }
 
+  function speechLevel() {
+    if (!meter.current || player.current?.paused || mutedRef.current) return 0
+    meter.current.getByteTimeDomainData(samples.current)
+    let sum = 0
+    for (const sample of samples.current) sum += ((sample - 128) / 128) ** 2
+    return Math.min(1, Math.sqrt(sum / samples.current.length) * 7)
+  }
+
   const status = transcribing ? 'Transcribing' : mic ? 'Listening' : speaking ? 'Speaking' : pending ? 'Generating'
     : inCall ? 'In session' : 'Ready when you are'
   const mode = preferences ? modes[preferences.mode] : 'Text-only'
@@ -384,7 +403,7 @@ function App() {
                 <span aria-hidden="true"><Circle size={6} fill="currentColor"/>{mode}<ChevronDown size={13}/></span>
                 <select aria-label="Experience mode" value={preferences?.mode ?? 'text'} disabled={!preferences || savingMode}
                   onChange={event => void changeMode(event.target.value as Preferences['mode'])}>
-                  {Object.entries(modes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  {Object.entries(modes).map(([value, name]) => <option key={value} value={value} disabled={value === 'unreal' && !cinematicReady}>{name}</option>)}
                 </select>
               </label>
                 <button className="icon stage-icon" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => {
@@ -392,16 +411,10 @@ function App() {
                   if (!call) setError('Full screen is unavailable in this browser.')
                   else void call.catch(issue => setError(describe(issue)))
                 }}>{fullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button></div>
-              {showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} level={speechLevel}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
                 fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
-                head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} level={() => {
-                  if (!meter.current || player.current?.paused || mutedRef.current) return 0
-                  meter.current.getByteTimeDomainData(samples.current)
-                  let sum = 0
-                  for (const sample of samples.current) sum += ((sample - 128) / 128) ** 2
-                  return Math.min(1, Math.sqrt(sum / samples.current.length) * 7)
-                }}/>: <div className="stage-center">
+                head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} level={speechLevel}/>: <div className="stage-center">
                 <div className={'signal ' + (speaking || pending || mic ? 'active' : '')} aria-hidden="true">
                   {[12, 21, 33, 48, 65, 87, 67, 51, 37, 22, 12].map((height, index) => <i key={index} style={{ height, animationDelay: index * -65 + 'ms' }}/>)}
                 </div>

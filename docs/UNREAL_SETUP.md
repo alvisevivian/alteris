@@ -1,5 +1,35 @@
-# Unreal, ACE, and Pixel Streaming
+# Prepare and validate a Cinematic stage
 
-Open `unreal/Alteris.uproject` with the UE version supported by the currently installed NVIDIA ACE/Audio2Face integration. Install those vendor-distributed plugins manually, add the licensed MetaHuman to `/Game`, and create `/Game/Maps/AlterisStage`. Run `scripts/build-unreal.ps1 -UnrealEngineRoot 'C:\Program Files\Epic Games\UE_5.x'`.
+Cinematic is an opt-in Windows integration for a locally cooked character and map. The target is Unreal Engine 5.6 Win64, the matching MetaHuman Creator and Animator plugins, Creator Core Data, and the Visual Studio 2022 C++ game development toolchain recommended by Epic for that engine. Enable any runtime plugins required by the assembled character. Standard and Voice Studio have no Unreal dependency. This repository distributes source only. The plugin, character assets, packaging, camera framing and throughput require testing on the target computer.
 
-The included `AlterisBridge` module compiles as a narrow local plugin scaffold; it does not claim to implement a proprietary ACE interface. Bind its eventual endpoint to receive generated clip URLs plus `session_id` and `timeline_ms`, route audio into the ACE/A2F graph, then test blendshapes and Pixel Streaming using the UE version’s official Pixel Streaming guide. Record actual FPS and A/V offset.
+## Capture and character authoring
+
+1. Obtain likeness authorization. Capture the subject with diffuse light, neutral expression, open eyes and overlapping front, oblique and side views. Use a synchronized multiview rig for a moving subject. A still subject and moving camera can work for photogrammetry. RGB video frames can be inputs to a scan if camera motion, exposure and subject stability allow correspondence. Repeated front views contribute little depth information.
+2. Reconstruct a local textured head mesh from the photographs. Inspect holes, eyelids, lips and ears and remove background geometry. Preserve the source photographs, albedo and UVs. Alternatively, ingest a supported depth capture through Capture Manager in Live Link Hub and use the Identity footage workflow. A single ordinary RGB photograph omits hidden geometry. Standard uses this input for a textured approximation.
+3. In Unreal Editor import the scan as a Static Mesh. Create a MetaHuman Identity from it, promote a frontal neutral frame, track and inspect the markers, correct their placement and run Identity Solve. For UE 5.6 use **Auto-Rig MetaHuman Identity**, then **Conform from Identity** in a MetaHuman Character asset. Auto-rig submits the template to Epic's backend and requires connectivity and Epic access. Obtain separate permission for that transfer. For strictly offline work, use an already authorized, rigged asset prepared for local use. Alteris never initiates the submission.
+4. Inspect the conform against capture views. Identity fitting transfers shape to compatible topology. Eyes, teeth, skin materials, grooms and texture sets require authoring or selection. Scan albedo needs compatible UV transfer and color matching. An ordinary RGB capture does not directly measure roughness, normal detail or subsurface scattering. Assemble the character with the target quality settings and inspect its skeleton, DNA/RigLogic and animated pose in Editor. Retain the source asset for future edits.
+5. Create one map per approved character under /Game/Maps. Place the assembled skeletal character with actor tag **AlterisSubject**, exactly once. Place a camera facing it with Auto Activate for Player 0 and configure lighting. Verify the camera in standalone play. The packaged runtime selects the cooked map associated with the Alteris profile. It can animate a mesh that actually exposes a jawOpen morph using the browser audio envelope. A standard MetaHuman DNA rig needs authored animation for richer facial movement. This preview does not drive MetaHuman Animator or ACE.
+
+[Mesh to MetaHuman from mesh](https://dev.epicgames.com/documentation/en-us/metahuman/from-mesh) · [Identity from capture footage](https://dev.epicgames.com/documentation/en-us/metahuman/from-video-footage) · [MetaHuman licensing](https://www.metahuman.com/en-US/license)
+
+## Package and bind on Windows
+
+Run in PowerShell from the checkout after saving the level. Replace the example map and select the intended profile from the printed list. The launcher defaults to the standard UE_5.6 installation. Pass -UnrealEngineRoot for another installation.
+
+~~~powershell
+.\scripts\build-unreal.ps1 -Package -Maps /Game/Maps/AlterisStage
+Invoke-RestMethod http://127.0.0.1:8010/api/v1/profiles | Select-Object id,name,consent_likeness
+$profile = Read-Host 'Profile UUID for the approved character'
+$binary = Get-ChildItem .\data\unreal-build -Recurse -Filter Alteris.exe | Where-Object { $_.Directory.Name -eq 'Win64' } | Select-Object -First 1
+.\scripts\bind-unreal.ps1 -ProfileId $profile -Map /Game/Maps/AlterisStage -Executable $binary.FullName
+~~~
+
+Use the production data directory, or pass -DataDirectory for a separate development database. Cook all registered maps together before switching builds. Binding records an operator-approved mapping. Verify the subject visually before using it. Refresh the workspace after binding.
+
+## Target acceptance
+
+Open Face Studio, select the profile, open Avatar, then Preview cooked stage. Verify the correct actor, pose, skin, groom, camera and lighting. Close the preview before starting a call. Select Cinematic in the call mode selector. The backend launches the inner packaged executable, supplies the map and creates a private session directory. The UE viewport screenshot delegate encodes actual rendered frames as JPEG. The local browser polls at up to eight frames per second. Speech plays in the browser. This transport prioritizes a small local preview and incurs GPU readback, JPEG encoding and file I/O. It has no measured target throughput or lip-sync accuracy yet.
+
+Switch profiles, interrupt speech and end the call. Verify process exit, frame cleanup and that a second viewer cannot acquire an occupied renderer. Close the browser during playback and verify lease expiry. Deliberately bind a missing map or remove the actor tag in a test package and verify the error. Test Standard again after stopping Unreal. Pixel Streaming, phoneme-driven MetaHuman animation and runtime rig authoring are outside this preview.
+
+[Viewport capture API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FScreenshotRequest/RequestScreenshot) · [Image compression API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FImageUtils/CompressImage) · [Epic Pixel Streaming infrastructure](https://github.com/EpicGamesExt/PixelStreamingInfrastructure/tree/UE5.6)

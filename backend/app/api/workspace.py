@@ -54,7 +54,7 @@ class Profile(BaseModel):
     consent_likeness: bool = False
 
 
-ExperienceMode = Literal['text', 'voice', 'performance', 'cinematic']
+ExperienceMode = Literal['text', 'voice', 'performance', 'cinematic', 'unreal']
 
 
 class Preferences(BaseModel):

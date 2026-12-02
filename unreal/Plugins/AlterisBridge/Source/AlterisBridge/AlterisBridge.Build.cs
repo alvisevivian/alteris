@@ -1,1 +1,1 @@
-using UnrealBuildTool; public class AlterisBridge : ModuleRules { public AlterisBridge(ReadOnlyTargetRules Target) : base(Target) { PCHUsage=PCHUsageMode.UseExplicitOrSharedPCHs; PublicDependencyModuleNames.AddRange(new string[]{"Core","CoreUObject","Engine","HTTP","Json","JsonUtilities"}); } }
+using UnrealBuildTool; public class AlterisBridge : ModuleRules { public AlterisBridge(ReadOnlyTargetRules Target) : base(Target) { PCHUsage=PCHUsageMode.UseExplicitOrSharedPCHs; PublicDependencyModuleNames.AddRange(new string[]{"Core","CoreUObject","Engine","ImageCore"}); } }

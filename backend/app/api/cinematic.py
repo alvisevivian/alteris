@@ -1,0 +1,61 @@
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Request, Response
+
+from app.api.workspace import database, profile_by_id
+
+router = APIRouter(prefix="/profiles/{profile}/cinematic")
+
+
+async def authorized(request, profile):
+    if request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(403, "The experimental Unreal renderer runs on the host computer.")
+    async with database(request) as db:
+        item = await profile_by_id(db, profile)
+    if not item["consent_likeness"]:
+        raise HTTPException(409, "Record likeness consent before starting the renderer.")
+    return request.app.state.cinematic
+
+
+@router.get("")
+async def status(request: Request, profile: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        _, stage = runtime.binding(profile)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        return {"configured": False, "detail": str(exc)}
+    return {"configured": True, "stage": stage}
+
+
+@router.post("")
+async def start(request: Request, profile: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        return {"session": await runtime.start(profile)}
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class ViewSample(BaseModel):
+    jaw: float = Field(default=0, ge=0, le=1)
+
+
+@router.post("/{session}/frame")
+async def frame(request: Request, profile: UUID, session: UUID, body: ViewSample):
+    runtime = await authorized(request, profile)
+    key = (str(profile), str(session))
+    try:
+        pixels = runtime.frame(key, body.jaw)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        await runtime.stop(key)
+        raise HTTPException(503, str(exc)) from exc
+    return Response(pixels, status_code=200 if pixels else 204, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/{session}", status_code=204)
+async def stop(request: Request, profile: UUID, session: UUID):
+    await request.app.state.cinematic.stop((str(profile), str(session)))

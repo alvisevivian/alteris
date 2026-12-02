@@ -17,7 +17,7 @@ export type Profile = ProfileData & {
 }
 export type Preferences = {
   theme: 'dark' | 'light' | 'system'; reduced_motion: boolean
-  mode: 'text' | 'voice' | 'performance' | 'cinematic'; model: string; temperature: number
+  mode: 'text' | 'voice' | 'performance' | 'cinematic' | 'unreal'; model: string; temperature: number
   ollama_url: string; keep_alive_minutes: number
   context_length: number; max_tokens: number; instructions: string; speech_speed: number
   output_volume: number; expression_intensity: number; noise_reduction: boolean; microphone: string; camera: string; allow_auto_send: boolean; automatic_speech_detection: boolean
@@ -129,4 +129,11 @@ export function savedVoiceTuning(profile: string): VoiceTuning | undefined {
   try {
     return JSON.parse(localStorage.getItem('alteris:voice-preset:' + profile) ?? 'null') ?? undefined
   } catch { return undefined }
+}
+
+export async function cinematicFrame(path: string, jaw: number, signal: AbortSignal) {
+  const response = await fetch(root + path, { method: 'POST', signal, cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jaw }) })
+  if (!response.ok) throw await failure(response)
+  return response.status === 204 ? undefined : response.blob()
 }

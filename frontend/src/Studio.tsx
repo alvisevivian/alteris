@@ -1,3 +1,4 @@
+import { Cinematic } from './Cinematic'
 import { FaceInspector } from './FaceInspector'
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Camera, Check, ChevronRight, Copy, ImagePlus, Mic, Plus, Trash2, Upload, X } from 'lucide-react'
@@ -38,6 +39,17 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
   const [voiceVersion, setVoiceVersion] = useState(selected?.voice_preview_at ?? '')
   const [voiceWorking, setVoiceWorking] = useState(false)
   const [assets, setAssets] = useState<{ id: string; created_ms: number }[]>([])
+  const [cinematic, setCinematic] = useState<{ configured: boolean; detail?: string }>()
+  const [previewUnreal, setPreviewUnreal] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setCinematic(undefined); setPreviewUnreal(false)
+    if (faceOnly && section === 'avatar' && selected?.consent_likeness) {
+      void request<{ configured: boolean; detail?: string }>('/profiles/' + id + '/cinematic', 'GET', undefined, controller.signal)
+        .then(setCinematic).catch(e => { if (!controller.signal.aborted) setCinematic({ configured: false, detail: e.message }) })
+    }
+    return () => controller.abort()
+  }, [faceOnly, section, id, selected?.consent_likeness])
   const [deleteAsset, setDeleteAsset] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -272,6 +284,10 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
       </div>}
       {section === 'avatar' && <div className="field-stack">
         <div className="form-intro"><h3>Avatar reconstruction</h3><p>Create a textured facial mesh for front-facing animation. Use a clear reference with one face.</p></div>
+        {cinematic && <section><h3>Cinematic · Unreal Engine</h3>
+          {cinematic.configured ? <><button className="secondary" onClick={() => setPreviewUnreal(v => !v)}>{previewUnreal ? 'Close Unreal preview' : 'Preview cooked stage'}</button>
+            {previewUnreal && <Cinematic key={id} profile={id}/>}</> : <small>{cinematic.detail}</small>}
+        </section>}
         {assets.length > 0 && <label>Saved Standard faces <select value={selected?.avatar_mesh_id ?? ''} disabled={busy}
           onChange={event => { const asset = event.target.value; void action(async () => onSave(await request<Profile>('/profiles/' + id + '/face-assets/' + asset, 'PUT'))) }}>
           <option value="" disabled>Choose a saved face</option>

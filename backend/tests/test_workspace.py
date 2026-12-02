@@ -138,3 +138,13 @@ def test_saved_face_assets_keep_references_and_reset_approval(client):
     client.put(root, json={"name": "Synthetic", "consent_likeness": False})
     assert client.get(root + "/face-assets").json() == []
     assert client.put(root + "/face-assets/" + ids[0]).status_code == 404
+
+
+def test_unreal_requires_consent_and_explicit_stage(client):
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic"}).json()
+    base = f"/api/v1/profiles/{profile['id']}"
+    assert client.post(base + "/cinematic").status_code == 409
+    client.put(base, json={"name": "Synthetic", "consent_likeness": True})
+    assert not client.get(base + "/cinematic").json()["configured"]
+    assert client.post(base + "/cinematic").status_code == 409
+    assert client.post(base + "/cinematic/00000000-0000-0000-0000-000000000001/frame", json={"jaw": 2}).status_code == 422

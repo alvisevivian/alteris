@@ -17,7 +17,7 @@ type Diagnostics = {
   tts: { latency_ms?: number; real_time_factor?: number }; active_media_jobs: number; python: string
 }
 const size = (bytes: number) => bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
-const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)' }
+const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)', unreal: 'Cinematic (Unreal preview)' }
 
 export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostControls }: {
   preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number; hostControls: boolean
@@ -105,7 +105,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
           <option value="system">Match system</option><option value="dark">Dark</option><option value="light">Light</option>
         </select></label>
         <label>Experience mode <select value={form.mode} onChange={event => set('mode', event.target.value as Preferences['mode'])}>
-          {Object.entries(modes).map(([code, name]) => <option value={code} key={code}>{name}</option>)}
+          {Object.entries(modes).filter(([id]) => id !== 'unreal' || form.mode === 'unreal').map(([code, name]) => <option value={code} key={code}>{name}</option>)}
         </select></label>
         <label className="check"><input type="checkbox" checked={form.reduced_motion} onChange={event => set('reduced_motion', event.target.checked)}/> Reduce interface motion</label>
       </>}
