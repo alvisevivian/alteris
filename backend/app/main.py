@@ -11,10 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
-from app.api import avatar, cinematic, media, model_jobs, routes, voice, workspace
+from app.api import avatar, cinematic, media, model_jobs, routes, scans, voice, workspace
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.database.store import Store
+from app.engines.animation.scan import ScanManager
 from app.engines.animation.cinematic import CinematicRuntime
 from app.engines.animation.bridge import AnimationBridge
 from app.engines.animation.landmark import LandmarkAvatar
@@ -113,6 +114,7 @@ async def lifespan(app: FastAPI):
     app.state.models_dir = ROOT / "models"
     app.state.models_dir.mkdir(exist_ok=True)
     app.state.llm = OllamaEngine(settings.ollama_url, settings.ollama_model)
+    app.state.scans = ScanManager()
     app.state.cinematic = CinematicRuntime(data)
     app.state.bridge = AnimationBridge(settings.animation_bridge_url)
     app.state.orchestrator = SessionOrchestrator(app.state.llm)
@@ -128,6 +130,7 @@ async def lifespan(app: FastAPI):
     app.state.active_conversations = set()
     app.state.last_inference, app.state.last_stt, app.state.last_tts = {}, None, {}
     yield
+    await app.state.scans.cancel()
     await app.state.cinematic.stop()
     jobs = list(app.state.media_jobs.values())
     for _, stop in jobs:
@@ -144,5 +147,5 @@ app = FastAPI(title="Alteris Local API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(PrivateAccess)
-for router in (routes.router, workspace.router, media.router, voice.router, avatar.router, cinematic.router, model_jobs.router):
+for router in (routes.router, workspace.router, media.router, voice.router, avatar.router, cinematic.router, scans.router, model_jobs.router):
     app.include_router(router, prefix="/api/v1")

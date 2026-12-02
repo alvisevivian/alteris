@@ -1,3 +1,4 @@
+import { ScanPanel } from './ScanPanel'
 import { deliveries } from './services/api'
 import { Cinematic } from './Cinematic'
 import { FaceInspector } from './FaceInspector'
@@ -286,6 +287,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
       </div>}
       {section === 'avatar' && <div className="field-stack">
         <div className="form-intro"><h3>Avatar reconstruction</h3><p>Create a textured facial mesh for front-facing animation. Use a clear reference with one face.</p></div>
+        {faceOnly && hostControls && selected?.consent_likeness && <ScanPanel key={id} profile={id} media={jobs}/>}
         {cinematic && <section><h3>Cinematic · Unreal Engine</h3>
           {cinematic.configured ? <><button className="secondary" onClick={() => setPreviewUnreal(v => !v)}>{previewUnreal ? 'Close Unreal preview' : 'Preview cooked stage'}</button>
             {previewUnreal && <Cinematic key={id} profile={id}/>}</> : <small>{cinematic.detail}</small>}

@@ -185,3 +185,13 @@ def test_recorded_deliveries_use_the_approved_sample_and_clear_on_revocation(cli
     client.put(root, json={"name": "Synthetic", "consent_voice": True})
     assert client.get(root + "/voice-styles").json() == []
     assert client.post(root + "/voice-approval").status_code == 409
+
+
+def test_scan_rejects_unconsented_or_cross_profile_sources(client):
+    profile = client.post("/api/v1/profiles", json={"name": "Synthetic"}).json()
+    base = f"/api/v1/profiles/{profile['id']}"
+    assert client.get(base + "/scans").status_code == 409
+    client.put(base, json={"name": "Synthetic", "consent_likeness": True})
+    assert client.get(base + "/scans").json()["jobs"] == []
+    r = client.post(base + "/scans", json={"media": ["00000000-0000-0000-0000-000000000001"]})
+    assert r.status_code == 404

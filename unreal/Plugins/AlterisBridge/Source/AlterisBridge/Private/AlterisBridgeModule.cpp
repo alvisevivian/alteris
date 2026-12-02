@@ -10,16 +10,14 @@
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 void FAlterisBridgeModule::StartupModule()
 {
-    if (!FParse::Value(FCommandLine::Get(), TEXT("AlterisSession="), Directory)
-        || Directory.IsEmpty() || !IFileManager::Get().DirectoryExists(*Directory))
+    Directory = FPlatformMisc::GetEnvironmentVariable(TEXT("ALTERIS_SESSION_DIR"));
+    if (Directory.IsEmpty() || !IFileManager::Get().DirectoryExists(*Directory))
     {
         return;
     }

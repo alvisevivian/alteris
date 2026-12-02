@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import shutil
 import sys
@@ -43,8 +44,9 @@ class CinematicRuntime:
             try:
                 (folder / "jaw.txt").write_text("0", encoding="ascii")
                 self.process = await asyncio.create_subprocess_exec(
-                    str(exe), stage, f"-AlterisSession={folder}", "-RenderOffScreen", "-Windowed",
-                    "-ResX=960", "-ResY=540", "-ForceRes", "-NoSplash", "-Unattended", cwd=exe.parent)
+                    str(exe), stage, "-RenderOffScreen", "-Windowed",
+                    "-ResX=960", "-ResY=540", "-ForceRes", "-NoSplash", "-Unattended", cwd=exe.parent,
+                    env={**os.environ, "ALTERIS_SESSION_DIR": str(folder)})
             except BaseException:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise

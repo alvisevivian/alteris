@@ -195,7 +195,10 @@ async def profile_update(request: Request, key: UUID, body: Profile):
         await db.execute(f"UPDATE profiles SET {','.join(k+'=?' for k in data)} WHERE id=?",
                          (*data.values(), str(key)))
         await db.commit()
-        return await profile_by_id(db, key)
+        result = await profile_by_id(db, key)
+    if not body.consent_likeness:
+        await request.app.state.scans.cancel(str(key))
+    return result
 
 
 @router.post("/profiles/{key}/duplicate", status_code=201)
@@ -220,6 +223,7 @@ async def profile_delete(request: Request, key: UUID):
         await db.execute("DELETE FROM voice_styles WHERE profile_id=?", (str(key),))
         await db.execute("DELETE FROM profiles WHERE id=?", (str(key),))
         await db.commit()
+    await request.app.state.scans.cancel(str(key))
     await clear_profile_media(request.app, str(key))
 
 

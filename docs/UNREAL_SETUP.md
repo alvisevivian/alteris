@@ -33,3 +33,16 @@ Open Face Studio, select the profile, open Avatar, then Preview cooked stage. Ve
 Switch profiles, interrupt speech and end the call. Verify process exit, frame cleanup and that a second viewer cannot acquire an occupied renderer. Close the browser during playback and verify lease expiry. Deliberately bind a missing map or remove the actor tag in a test package and verify the error. Test Standard again after stopping Unreal. Pixel Streaming, phoneme-driven MetaHuman animation and runtime rig authoring are outside this preview.
 
 [Viewport capture API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FScreenshotRequest/RequestScreenshot) · [Image compression API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/FImageUtils/CompressImage) · [Epic Pixel Streaming infrastructure](https://github.com/EpicGamesExt/PixelStreamingInfrastructure/tree/UE5.6)
+
+## Local multiview reconstruction
+
+Install the upstream Meshroom 2025.1.0 Windows distribution with the AliceVision photogrammetry plugin. Before launching Alteris, set the executable path in that PowerShell session.
+
+~~~powershell
+$env:ALTERIS_MESHROOM_BATCH = 'C:\Tools\Meshroom-2025.1.0\meshroom_batch.exe'
+.\scripts\start.ps1 -App
+~~~
+
+In Face Studio, add photographs or video under References. In Avatar select the files under Multiview scan for Unreal and start reconstruction. Original JPEG/PNG files preserve image resolution and camera metadata. Other formats and video use the prepared JPEG views. Prefer dozens of overlapping original photos for a head. The backend runs the upstream photogrammetry pipeline, saves its graph and cache privately with the profile, and reports elapsed time, the process log, failure or cancellation. A successful job must produce a nonempty mesh. Inspect the published mesh and textures in the output directory shown by Face Studio. Follow the Identity steps above before cooking. Capture quality, full head coverage and CUDA support for the distributed AliceVision binaries require target validation. A successful process exit does not measure identity fidelity.
+
+[Meshroom Windows release and CUDA requirements](https://github.com/alicevision/Meshroom/releases/tag/v2025.1.0) · [Pinned batch CLI](https://github.com/alicevision/Meshroom/blob/v2025.1.0/bin/meshroom_batch)

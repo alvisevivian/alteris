@@ -1,0 +1,65 @@
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.api.media import ASSETS, find_media, media_dir, profile_dir, public
+from app.api.workspace import database, profile_by_id
+
+router = APIRouter(prefix="/profiles/{profile}/scans")
+
+
+class References(BaseModel):
+    media: list[UUID] = Field(min_length=1, max_length=300)
+
+
+async def directory(request, profile):
+    if request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(403, "Run multiview reconstruction on the host computer.")
+    async with database(request) as db:
+        owner = await profile_by_id(db, profile)
+    if not owner["consent_likeness"]:
+        raise HTTPException(409, "Record likeness consent before preparing a scan.")
+    return profile_dir(request.app, str(profile)) / "scans"
+
+
+@router.get("")
+async def list_scans(request: Request, profile: UUID):
+    folder = await directory(request, profile)
+    engine = request.app.state.scans
+    return {"installed": bool(engine.executable()), "jobs": engine.list(folder)}
+
+
+@router.post("", status_code=202)
+async def reconstruct(request: Request, profile: UUID, body: References):
+    folder = await directory(request, profile)
+    refs = []
+    async with database(request) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        owner = await profile_by_id(db, profile)
+        if not owner["consent_likeness"]:
+            raise HTTPException(409, "Likeness consent has changed.")
+        for media in dict.fromkeys(body.media):
+            item = public(await find_media(db, str(profile), str(media)))
+            base = media_dir(request.app, str(profile), str(media))
+            frames = item["details"].get("frames", [])
+            if item["stage"] != "ready" or not frames:
+                raise HTTPException(409, "Choose processed photographs or video with prepared frames.")
+            suffix = Path(item["filename"]).suffix.lower()
+            if item["kind"] == "image" and suffix in {".jpg", ".jpeg", ".png"}:
+                refs.append((base / "source", suffix))
+            else:
+                refs.extend((base / name, ".jpg") for name in frames if ASSETS.get(name) == "image/jpeg")
+        if len(refs) < 3:
+            raise HTTPException(422, "Select at least three overlapping views. A full head scan usually needs many more.")
+        try:
+            return request.app.state.scans.start(str(profile), folder, refs)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/{job}/cancel", status_code=204)
+async def cancel(request: Request, profile: UUID, job: UUID):
+    await directory(request, profile)
+    await request.app.state.scans.cancel(str(profile), str(job))
