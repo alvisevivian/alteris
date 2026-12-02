@@ -1,5 +1,5 @@
 import { expressions, morphTargets, mouthShapes, type FaceMotion } from './faceMotion'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { cinematicFrame, request } from './services/api'
 
 type Inspection = {
@@ -7,13 +7,21 @@ type Inspection = {
   morph_targets: string[]
 }
 
-export function Cinematic({ profile, pose, inspect = false }: { profile: string; pose?: () => FaceMotion; inspect?: boolean }) {
+export type CinematicHandle = { playSpeech: (audio: Blob, signal: AbortSignal) => Promise<boolean> }
+
+export function Cinematic({ profile, pose, inspect = false, muted = false, audioHandle }: {
+  profile: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>
+}) {
   const meter = useRef(pose)
   const hidden = useRef<string[]>([])
   const previewPose = useRef('neutral')
   const [poseName, setPoseName] = useState('neutral')
   const [hiddenNames, setHiddenNames] = useState<string[]>([])
   const [inspection, setInspection] = useState<Inspection | null>(null)
+  const speechPath = useRef('')
+  const useUnrealAudio = useRef(false)
+  const [unrealAudio, setUnrealAudio] = useState(false)
+  const [speechReady, setSpeechReady] = useState(false)
   const video = useRef<HTMLDivElement>(null)
   meter.current = pose
   const [frame, setFrame] = useState('')
@@ -21,10 +29,46 @@ export function Cinematic({ profile, pose, inspect = false }: { profile: string;
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
   const [webRtc, setWebRtc] = useState(true)
+  useImperativeHandle(audioHandle, () => ({
+    async playSpeech(audio, signal) {
+      const base = speechPath.current
+      if (!base || !useUnrealAudio.current || signal.aborted) return false
+      let clipPath = ''
+      let started = false
+      try {
+        const form = new FormData()
+        form.append('file', audio, 'speech.wav')
+        const result = await request<{ clip: string }>(base, 'POST', form)
+        clipPath = base + '/' + result.clip
+        const deadline = performance.now() + 125_000
+        while (!signal.aborted && performance.now() < deadline) {
+          const { state } = await request<{ state: string }>(clipPath, 'GET', undefined, signal)
+          if (state === 'playing') started = true
+          if (state === 'finished') return true
+          if (state === 'failed' || state === 'cancelled') return started
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+      } catch {
+        // The browser player can still play a clip that Unreal did not start.
+      } finally {
+        if (clipPath) void request(clipPath, 'DELETE').catch(() => {})
+      }
+      return started
+    },
+  }), [])
+
+  useEffect(() => {
+    const player = video.current?.querySelector('video')
+    if (player) player.muted = muted || !unrealAudio
+  }, [muted, unrealAudio])
+
   useEffect(() => {
     const controller = new AbortController()
     const base = '/profiles/' + profile + '/cinematic'
     const parent = video.current!
+    speechPath.current = ''
+    useUnrealAudio.current = false
+    setUnrealAudio(false); setSpeechReady(false)
     hidden.current = []
     previewPose.current = 'neutral'
     setHiddenNames([]); setPoseName('neutral'); setInspection(null)
@@ -63,6 +107,7 @@ export function Cinematic({ profile, pose, inspect = false }: { profile: string;
         }
         const started = performance.now()
         let nextInspection = 0
+        let nextSpeechCheck = 0
         while (!controller.signal.aborted) {
           const sample = inspect ? expressions[previewPose.current] ?? mouthShapes[previewPose.current] : meter.current?.()
           const image = await cinematicFrame(base + '/' + session + '/frame', morphTargets(sample ?? {}), controller.signal, !webRtc, hidden.current)
@@ -72,6 +117,16 @@ export function Cinematic({ profile, pose, inspect = false }: { profile: string;
               .then(state => { if (!controller.signal.aborted) setInspection(state) }).catch(() => {})
           }
           if (controller.signal.aborted) break
+          if (!inspect && result.player_url && !speechPath.current && performance.now() >= nextSpeechCheck) {
+            nextSpeechCheck = performance.now() + 1500
+            const path = base + '/' + session + '/speech'
+            void request<{ ready: boolean }>(path, 'GET', undefined, controller.signal).then(status => {
+              if (status.ready && !controller.signal.aborted) {
+                speechPath.current = path
+                setSpeechReady(true)
+              }
+            }).catch(() => {})
+          }
           const player = parent.querySelector('video')
           if (image) {
             const previous = current
@@ -90,6 +145,7 @@ export function Cinematic({ profile, pose, inspect = false }: { profile: string;
           setFrame(''); setFailed(true); setStatus(issue instanceof Error ? issue.message : String(issue))
         }
       } finally {
+        if (!controller.signal.aborted) { speechPath.current = ''; setSpeechReady(false) }
         disconnect?.()
         await stop()
         if (current) URL.revokeObjectURL(current)
@@ -102,6 +158,13 @@ export function Cinematic({ profile, pose, inspect = false }: { profile: string;
     <div ref={video} className="cinematic-video" hidden={!webRtc}/>
     {frame && <img src={frame} alt="Live Unreal Engine viewport"/>}
     {status && <p role="status">{status}</p>}
+    {speechReady && !unrealAudio && <button className="secondary cinematic-audio" onClick={() => {
+      const player = video.current?.querySelector('video')
+      if (!player) return
+      player.muted = muted
+      void player.play().then(() => { useUnrealAudio.current = true; setUnrealAudio(true) })
+        .catch(() => setStatus('Could not enable Unreal audio. Click the viewport and try again.'))
+    }}>Enable Unreal speech audio</button>}
     {failed && <>
       <button className="secondary" onClick={() => setAttempt(n => n + 1)}>Retry Unreal stage</button>
       {webRtc && <button className="secondary" onClick={() => setWebRtc(false)}>Use JPEG preview</button>}

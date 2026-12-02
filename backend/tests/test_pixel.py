@@ -44,3 +44,30 @@ def test_cinematic_pose_writes_native_morph_weights(tmp_path):
         "jawOpen": .4, "mouthFunnel": .7, "hidden": ["Hair"],
     }
     assert (tmp_path / "jaw.txt").read_text() == "0.4"
+
+
+def test_cinematic_speech_accepts_one_clip_until_driver_reports_completion(tmp_path):
+    from types import SimpleNamespace
+
+    from app.engines.animation.cinematic import CinematicRuntime
+
+    runtime = CinematicRuntime(tmp_path)
+    session = ("profile", "session")
+    runtime.session = session
+    runtime.folder = tmp_path
+    runtime.signalling = SimpleNamespace(returncode=None)
+    assert not runtime.speech_ready(session)
+    (tmp_path / "speech-ready.txt").touch()
+    clip = runtime.queue_clip(session, b"synthetic test payload")
+    assert (tmp_path / "speech-request.txt").read_text() == clip
+    with pytest.raises(RuntimeError, match="already playing"):
+        runtime.queue_clip(session, b"second payload")
+    (tmp_path / f"{clip}.playing").touch()
+    assert runtime.clip_status(session, clip) == "playing"
+    runtime.clip_status(session, clip, cancel=True)
+    assert (tmp_path / f"{clip}.cancel").exists()
+    (tmp_path / f"{clip}.cancelled").touch()
+    assert runtime.clip_status(session, clip) == "cancelled"
+    second = runtime.queue_clip(session, b"second payload")
+    assert (tmp_path / f"{second}.wav").read_bytes() == b"second payload"
+    assert not (tmp_path / f"{clip}.wav").exists()

@@ -1,6 +1,6 @@
 import { deliveryMotion, mouthShapes, type FaceMotion } from './faceMotion'
 import { prepareSpokenText, takeSpeechPart } from './voiceAudio'
-import { Cinematic } from './Cinematic'
+import { Cinematic, type CinematicHandle } from './Cinematic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Circle, History, Maximize, Mic, MicOff, Minimize, PanelRight, Phone, PhoneOff,
@@ -54,6 +54,7 @@ function App() {
   const active = useRef<AbortController | null>(null)
   const responseAudio = useRef<AbortController | null>(null)
   const player = useRef<HTMLAudioElement>(null)
+  const cinematicAudio = useRef<CinematicHandle>(null)
   const mouthCues = useRef<MouthCue[]>([])
   const deliveryPose = useRef<FaceMotion>({})
   const audioContext = useRef<AudioContext | undefined>(undefined)
@@ -239,6 +240,7 @@ function App() {
         const blob = await pendingAudio
         if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
+        if (preferences.mode === 'unreal' && await cinematicAudio.current?.playSpeech(blob, audioSignal)) return
         if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return
@@ -430,7 +432,7 @@ function App() {
                   if (!call) setError('Full screen is unavailable in this browser.')
                   else void call.catch(issue => setError(describe(issue)))
                 }}>{fullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button></div>
-              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} pose={speechMotion}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} pose={speechMotion} muted={muted} audioHandle={cinematicAudio}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
                 fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
                 head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} pose={speechMotion}/>: <div className="stage-center">

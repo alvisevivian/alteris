@@ -46,3 +46,19 @@ $env:ALTERIS_MESHROOM_BATCH = 'C:\Tools\Meshroom-2025.1.0\meshroom_batch.exe'
 In Face Studio, add photographs or video under References. In Avatar select the files under Multiview scan for Unreal and start reconstruction. Original JPEG/PNG files preserve image resolution and camera metadata. Other formats and video use the prepared JPEG views. Prefer dozens of overlapping original photos for a head. The backend runs the upstream photogrammetry pipeline, saves its graph and cache privately with the profile, and reports elapsed time, the process log, failure or cancellation. A successful job must produce a nonempty mesh. Inspect the published mesh and textures in the output directory shown by Face Studio. Follow the Identity steps above before cooking. Capture quality, full head coverage and CUDA support for the distributed AliceVision binaries require target validation. A successful process exit does not measure identity fidelity.
 
 [Meshroom Windows release and CUDA requirements](https://github.com/alicevision/Meshroom/releases/tag/v2025.1.0) · [Pinned batch CLI](https://github.com/alicevision/Meshroom/blob/v2025.1.0/bin/meshroom_batch)
+
+## Local Audio2Face speech and facial animation
+
+Install NVIDIA ACE Unreal plugin 2.5 for UE 5.6 and one local provider. For example, install the Mark diffusion plugin and select provider **LocalA2F-Mark**. NVIDIA requires developer sign-in for these plugin downloads. Use the same MetaHuman face animation blueprint, Apply ACE Face Animations node, curve mapping, and ACE Audio Curve Source component described in NVIDIA's character animation guide.
+
+Add **Alteris Speech Source** to the stage's AlterisSubject actor. Bind the following events in the actor Blueprint.
+
+1. **On Speech Clip** supplies a clip ID and a local PCM WAV path. Save the ID in the actor, then invoke **Animate Character from Wav File Async** with this actor, the supplied WAV path and the explicit LocalA2F-Mark provider. On failure call **Report Speech Finished** with the corresponding ID and Succeeded false.
+2. Connect the ACE Audio Curve Source's **On Animation Started** to **Report Speech Started** with the saved ID. Connect **On Animation Ended** to **Report Speech Finished** with the saved ID and Succeeded true.
+3. Bind **On Speech Cancelled** to NVIDIA's **Stop Character** node. Clear the saved ID after stopping.
+
+Build and bind the stage again. Start a Cinematic call, then click **Enable Unreal speech audio** once the viewport is playing. Alteris sends generated speech, waits for completion before sending the next clip, and requests cancellation when interrupted. The same Unreal audio stream carries the sound and rendered face to the browser. The browser voice player is used when the optional driver has not been enabled or when Unreal reports an error before speech starts. The stage must explicitly bind both events for this option to appear.
+
+The capability is opt-in. The UE module, vendor plugin and rig wiring require target validation. Check that the selected provider is local before committing the stage to regular use.
+
+[NVIDIA WAV input, local providers, and emotion support](https://docs.nvidia.com/ace/ace-unreal-plugin/2.5/ace-unreal-plugin-audio2face.html) · [NVIDIA MetaHuman animation setup and events](https://docs.nvidia.com/ace/ace-unreal-plugin/2.5/ace-unreal-plugin-animation.html)

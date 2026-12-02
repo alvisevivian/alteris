@@ -1,8 +1,10 @@
+import io
+import wave
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 
 from app.api.workspace import database, profile_by_id
 
@@ -81,6 +83,56 @@ async def inspection(request: Request, profile: UUID, session: UUID):
         return runtime.inspect((str(profile), str(session)))
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/{session}/speech")
+async def speech_ready(request: Request, profile: UUID, session: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        return {"ready": runtime.speech_ready((str(profile), str(session)))}
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/{session}/speech", status_code=202)
+async def send_speech(request: Request, profile: UUID, session: UUID, file: UploadFile = File(...)):
+    runtime = await authorized(request, profile)
+    try:
+        audio = await file.read(16 * 1024 * 1024 + 1)
+    finally:
+        await file.close()
+    if len(audio) > 16 * 1024 * 1024:
+        raise HTTPException(413, "Speech exceeds the Unreal clip size limit.")
+    try:
+        with wave.open(io.BytesIO(audio), "rb") as wav:
+            if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or not 0 < wav.getnframes() <= wav.getframerate() * 120:
+                raise ValueError()
+    except (ValueError, wave.Error, EOFError) as exc:
+        raise HTTPException(422, "Send a mono 16-bit PCM WAV shorter than two minutes.") from exc
+    try:
+        return {"clip": runtime.queue_clip((str(profile), str(session)), audio)}
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/{session}/speech/{clip}")
+async def speech_status(request: Request, profile: UUID, session: UUID, clip: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        return {"state": runtime.clip_status((str(profile), str(session)), str(clip))}
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.delete("/{session}/speech/{clip}", status_code=204)
+async def cancel_speech(request: Request, profile: UUID, session: UUID, clip: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        runtime.clip_status((str(profile), str(session)), str(clip), cancel=True)
+    except LookupError:
+        pass
 
 
 @router.delete("/{session}", status_code=204)

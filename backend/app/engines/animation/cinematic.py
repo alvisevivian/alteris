@@ -22,6 +22,7 @@ class CinematicRuntime:
         self.folder = None
         self.watchdog = None
         self.touched = 0.0
+        self.speech_clip = None
 
     def binding(self, profile):
         manifest = self.data / "unreal-profiles.json"
@@ -81,6 +82,7 @@ class CinematicRuntime:
             await terminate(self.process)
             await terminate(self.signalling)
             self.signalling = None
+            self.speech_clip = None
             shutil.rmtree(self.folder, ignore_errors=True)
             self.process = self.folder = self.session = self.watchdog = None
 
@@ -124,3 +126,44 @@ class CinematicRuntime:
             except json.JSONDecodeError:
                 return None
         return None
+
+    def speech_ready(self, session):
+        if self.session != session:
+            raise LookupError("The Unreal session ended.")
+        return self.signalling is not None and (self.folder / "speech-ready.txt").is_file()
+
+    def queue_clip(self, session, audio):
+        if not self.speech_ready(session):
+            raise RuntimeError("The Unreal stage does not have a speech driver.")
+        if self.speech_clip:
+            state = self.clip_status(session, self.speech_clip)
+            if state not in {"finished", "failed", "cancelled"}:
+                raise RuntimeError("The Unreal speech driver is already playing a clip.")
+            self.clear_clip(self.speech_clip)
+        clip = str(uuid4())
+        target = self.folder / (clip + ".wav")
+        target.write_bytes(audio)
+        temporary = self.folder / "speech-request.tmp"
+        try:
+            temporary.write_text(clip, encoding="ascii")
+            temporary.replace(self.folder / "speech-request.txt")
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        self.speech_clip = clip
+        return clip
+
+    def clip_status(self, session, clip, cancel=False):
+        if self.session != session or self.speech_clip != clip:
+            raise LookupError("The Unreal speech clip is unavailable.")
+        for state in ("finished", "failed", "cancelled", "playing"):
+            if (self.folder / (clip + "." + state)).is_file():
+                if state != "playing" or not cancel:
+                    return state
+        if cancel:
+            (self.folder / (clip + ".cancel")).touch()
+        return "queued"
+
+    def clear_clip(self, clip):
+        for suffix in ("wav", "cancel", "playing", "finished", "failed", "cancelled"):
+            (self.folder / f"{clip}.{suffix}").unlink(missing_ok=True)

@@ -303,3 +303,6 @@ progress, audio { max-width: 100% }
 .cinematic-view:has(.cinematic-video:not([hidden])) { grid-template-rows: minmax(0, 1fr) }
 
 .model-revision { display: block }
+
+.cinematic-view { position: relative }
+.cinematic-audio { position: absolute; bottom: 3rem }
