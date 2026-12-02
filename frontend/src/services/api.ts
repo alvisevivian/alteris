@@ -135,9 +135,9 @@ function readSpeechMetrics(response: Response, notify?: (metrics: SpeechMetrics)
   try { notify(JSON.parse(values) as SpeechMetrics) } catch { /* Older servers may omit valid metrics. */ }
 }
 
-export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning, metrics?: (value: SpeechMetrics) => void) {
+export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning, metrics?: (value: SpeechMetrics) => void, direction?: string) {
   const response = await fetch(root + '/profiles/' + profile + '/speech', { method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, tuning }) })
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, tuning, direction }) })
   if (!response.ok) throw await failure(response)
   readSpeechMetrics(response, metrics)
   return response.blob()

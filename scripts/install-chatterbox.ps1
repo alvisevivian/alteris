@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$VoiceConversion)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -18,7 +18,9 @@ if ($LASTEXITCODE) { throw 'Chatterbox CUDA setup failed.' }
 if ($LASTEXITCODE) { throw 'Chatterbox dependency installation failed.' }
 & $python -m pip check
 if ($LASTEXITCODE) { throw 'Chatterbox dependency verification failed.' }
-& $main (Join-Path $PSScriptRoot 'download-models.py') --chatterbox
+$modelArguments = @('--chatterbox')
+if ($VoiceConversion) { $modelArguments += '--voice-conversion' }
+& $main (Join-Path $PSScriptRoot 'download-models.py') @modelArguments
 if ($LASTEXITCODE) { throw 'Chatterbox weights could not be verified. Rerun this script to retry.' }
 & $python -c 'import torch; from chatterbox.mtl_tts import ChatterboxMultilingualTTS; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
 if ($LASTEXITCODE) { throw 'Chatterbox import or CUDA initialization failed.' }

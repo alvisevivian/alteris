@@ -7,6 +7,8 @@ CHATTERBOX_FILES = {
     "t3_mtl23ls_v2.safetensors": 2143989752,
     "grapheme_mtl_merged_expanded_v1.json": 69989,
 }
+CHATTERBOX_CONVERSION_FILE = "s3gen.safetensors"
+CHATTERBOX_CONVERSION_SIZE = 1056484620
 CHATTERBOX_LANGUAGES = frozenset("ar da de el en es fi fr he hi it ja ko ms nl no pl pt ru sv sw tr zh".split())
 CHATTERBOX_REPO = "ResembleAI/chatterbox"
 CHATTERBOX_REVISION = "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"

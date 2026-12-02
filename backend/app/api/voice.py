@@ -49,6 +49,7 @@ class Speech(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     transcript: str | None = Field(default=None, max_length=4000)
     tuning: VoiceTuning | None = None
+    direction: str | None = Field(default=None, max_length=1000, pattern=r"\S")
 
 
 async def reference(request, key):
@@ -88,6 +89,23 @@ async def synthesize(request, text, source, transcript, language, output, tuning
 
     def generate():
         engine = state.tts
+        if direction and source is not None:
+            if not (tuning and tuning.model == "chatterbox" and state.chatterbox.can_convert()
+                    and installed(state.models_dir, "design-1.7b")):
+                raise HTTPException(409, "Install VoiceDesign and Chatterbox voice conversion to direct a cloned voice.")
+            state.chatterbox.unload()
+            with tempfile.TemporaryDirectory(dir=state.data_dir) as folder:
+                original = Path(folder) / "directed.wav"
+                design_settings = tuning.model_copy(update={"speed": 1, "pitch": 0, "volume_db": 0, "max_pause_ms": 0})
+                try:
+                    first = engine.synthesize(text, None, "", language, original, design_settings, direction)
+                finally:
+                    engine.unload()
+                second = state.chatterbox.convert(original, source, output, tuning)
+            latency = first["latency_ms"] + second["latency_ms"]
+            return {**second, "latency_ms": latency, "real_time_factor": round(latency / 1000 / second["audio_seconds"], 3),
+                    "peak_vram_mb": max(first.get("peak_vram_mb", 0), second.get("peak_vram_mb", 0)),
+                    "model": "chatterbox-directed"}
         if not direction and tuning and tuning.model == "chatterbox":
             state.tts.unload()
             engine = state.chatterbox
@@ -183,7 +201,7 @@ async def speech(request: Request, key: UUID, body: Speech):
         folder = media_dir(request.app, str(key), style["media_id"])
         transcript = style["transcript"]
     output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
-    metrics = await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning)
+    metrics = await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning, body.direction)
     try:
         async with database(request) as db:
             current = await profile_by_id(db, key)
@@ -211,6 +229,12 @@ def audio_response(output, metrics):
 async def voice_models(request: Request):
     return {**{key: installed(request.app.state.models_dir, key) for key in FOLDERS},
             "chatterbox": request.app.state.chatterbox.installed()}
+
+
+@router.get("/voice-conversion/readiness")
+async def conversion_readiness(request: Request):
+    state = request.app.state
+    return {"ready": state.chatterbox.can_convert() and installed(state.models_dir, "design-1.7b")}
 
 
 class DesignedSpeech(BaseModel):

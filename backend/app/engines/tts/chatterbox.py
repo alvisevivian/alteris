@@ -6,7 +6,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
 
-from app.engines.tts.catalog import CHATTERBOX_FILES
+from app.engines.tts.catalog import CHATTERBOX_CONVERSION_FILE, CHATTERBOX_CONVERSION_SIZE, CHATTERBOX_FILES
 from app.engines.tts.tuning import render_wave
 
 
@@ -27,6 +27,10 @@ class ChatterboxEngine:
             (self.weights / name).is_file() and (self.weights / name).stat().st_size == size
             for name, size in CHATTERBOX_FILES.items()
         )
+
+    def can_convert(self):
+        path = self.weights / CHATTERBOX_CONVERSION_FILE
+        return self.installed() and path.is_file() and path.stat().st_size == CHATTERBOX_CONVERSION_SIZE
 
     def start(self):
         if self.process is not None and self.process.poll() is None:
@@ -50,14 +54,20 @@ class ChatterboxEngine:
         Thread(target=read, daemon=True).start()
 
     def synthesize(self, text, reference, transcript, language, output, tuning, direction=None):
+        request = {"text": text, "language": language.split("-")[0]}
+        return self.generate(request, reference, output, tuning, "chatterbox")
+
+    def convert(self, designed_audio, reference, output, tuning):
+        if not self.can_convert():
+            raise RuntimeError("Install the optional Chatterbox voice conversion weights.")
+        return self.generate({"source_audio": str(designed_audio)}, reference, output, tuning, "chatterbox-conversion")
+
+    def generate(self, payload, reference, output, tuning, mode):
         if not self.installed():
             raise RuntimeError("Run scripts/install-chatterbox.ps1 to install this local engine.")
         started = time.perf_counter()
         self.start()
-        request = {
-            "text": text, "reference": str(reference), "language": language.split("-")[0],
-            "output": str(output), "options": tuning.model_dump(),
-        }
+        request = {**payload, "reference": str(reference), "output": str(output), "options": tuning.model_dump()}
         try:
             self.process.stdin.write(json.dumps(request) + "\n")
             self.process.stdin.flush()
@@ -82,7 +92,7 @@ class ChatterboxEngine:
         elapsed = time.perf_counter() - started
         return {**reply, "latency_ms": round(elapsed * 1000),
                 "real_time_factor": round(elapsed / reply["audio_seconds"], 3),
-                "model": "chatterbox"}
+                "model": mode}
 
     def unload(self):
         process = self.process

@@ -43,6 +43,8 @@ export function VoiceStudio() {
   const [styles, setStyles] = useState<{ delivery: string; media_id: string }[]>([])
   const [available, setAvailable] = useState<Record<string, boolean>>({})
   const [design, setDesign] = useState(false)
+  const [conversionReady, setConversionReady] = useState(false)
+  const [directClone, setDirectClone] = useState(false)
   const [direction, setDirection] = useState('Speak in a calm and reassuring tone.')
   const [language, setLanguage] = useState('en')
   const [presetNotice, setPresetNotice] = useState('')
@@ -66,7 +68,9 @@ export function VoiceStudio() {
   const referenceId = tuning.delivery ? styles.find(style => style.delivery === tuning.delivery)?.media_id : profile?.voice_media_id
   const designing = design && mode === 'render'
   const voiceModel = designing ? 'design-1.7b' : tuning.model ?? 'base-0.6b'
-  const canRender = Boolean(available[voiceModel] && (designing ? direction.trim() : approved(profile) && referenceId))
+  const directingClone = mode === 'render' && voiceModel === 'chatterbox' && conversionReady && directClone
+  const canRender = Boolean(available[voiceModel] && (designing ? direction.trim() : approved(profile) && referenceId)
+    && (!directingClone || direction.trim()))
   useEffect(() => {
     setTuning(savedVoiceTuning(profileId) ?? defaultTuning)
     setPresetNotice('')
@@ -76,6 +80,8 @@ export function VoiceStudio() {
 
   useEffect(() => {
     const controller = new AbortController()
+    void request<{ ready: boolean }>('/voice-conversion/readiness', 'GET', undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setConversionReady(result.ready) }).catch(() => {})
     void request<Record<string, boolean>>('/voice-models', 'GET', undefined, controller.signal)
       .then(setAvailable).catch(issue => { if (!controller.signal.aborted) setError(errorText(issue)) })
     void Promise.all([
@@ -162,7 +168,7 @@ export function VoiceStudio() {
         const measure = (value: SpeechMetrics) => measurements.push(value)
         for (const part of parts) {
           const clip = designing ? await designSpeech(part, direction, language, tuning, controller.signal, measure)
-            : await speech(profile!.id, part, controller.signal, tuning, measure)
+            : await speech(profile!.id, part, controller.signal, tuning, measure, directingClone ? direction : undefined)
           if (controller.signal.aborted) return
           clips.push(clip)
           setProgress({ completed: variation * parts.length + clips.length, total })
@@ -175,11 +181,12 @@ export function VoiceStudio() {
         if (generated.current.length > 4) URL.revokeObjectURL(generated.current.pop()!)
         const label = designing ? 'designed' : profile!.name.replace(/[^\p{L}\p{N}-]+/gu, '-')
         const filename = label + '-voice' + (variations > 1 ? '-' + (variation + 1) : '') + '.wav'
-        const settings = JSON.stringify({ ...tuning, ...(designing ? { direction, language } : { language: profile!.language }) })
+        const settings = JSON.stringify({ ...tuning,
+          ...(designing ? { direction, language } : { language: profile!.language, ...(directingClone ? { direction } : {}) }) })
         const gpu = Math.max(0, ...measurements.map(item => item.peak_vram_mb ?? 0)) || undefined
         const inference = measurements.length === clips.length && measurements.every(item => item.latency_ms !== undefined)
           ? measurements.reduce((total, item) => total + item.latency_ms!, 0) / 1000 : undefined
-        setRenders(old => [{ url, filename, model: voiceModel, elapsed: (performance.now() - started) / 1000, duration,
+        setRenders(old => [{ url, filename, model: directingClone ? 'VoiceDesign + Chatterbox VC' : voiceModel, elapsed: (performance.now() - started) / 1000, duration,
           settings, gpu, inference }, ...old].slice(0, 4))
       }
 
@@ -293,6 +300,13 @@ export function VoiceStudio() {
             <label>Voice direction <textarea maxLength={1000} value={direction} onChange={event => setDirection(event.target.value)}/></label>
             <small>Each segment designs a voice from your description. Longer scripts can vary in identity.</small>
           </> : <>
+            {voiceModel === 'chatterbox' && mode === 'render' && <label className="check"><input type="checkbox"
+              checked={directingClone} disabled={!conversionReady || Boolean(progress)} onChange={event => setDirectClone(event.target.checked)}/>
+              Apply written direction through voice conversion</label>}
+            {voiceModel === 'chatterbox' && mode === 'render' && !conversionReady && <small>Written direction requires Qwen VoiceDesign and the optional Chatterbox conversion weights.</small>}
+            {directingClone && <label>Clone voice direction <textarea maxLength={1000} value={direction} disabled={Boolean(progress)}
+              onChange={event => setDirection(event.target.value)}/></label>}
+            {directingClone && <small>VoiceDesign generates the delivery, then Chatterbox adapts it to the approved reference. This takes two passes per segment.</small>}
             <small>Cloning uses the selected recording for speaker identity. Native expressivity controls depend on the speech model.</small>
             <label>Recorded delivery <select value={tuning.delivery ?? ''} disabled={Boolean(progress)} onChange={event => setTuning(old => ({ ...old, delivery: event.target.value || undefined }))}>
               <option value="">Current approved reference</option>
@@ -312,8 +326,8 @@ export function VoiceStudio() {
           {soundControls.map(slider)}
           <details>
             <summary>Advanced synthesis</summary>
-            {engineControls.filter(control => control.key !== 'top_k' || voiceModel !== 'chatterbox').map(slider)}
-            {voiceModel === 'chatterbox' && <>
+            {engineControls.filter(control => control.key !== 'top_k' || voiceModel !== 'chatterbox' || directingClone).map(slider)}
+            {voiceModel === 'chatterbox' && !directingClone && <>
               {slider({ key: 'exaggeration', label: 'Emotion intensity', min: 0, max: 1, step: .05, decimals: 2 })}
               {slider({ key: 'guidance', label: 'Generation guidance', min: 0, max: 1, step: .05, decimals: 2 })}
             </>}
