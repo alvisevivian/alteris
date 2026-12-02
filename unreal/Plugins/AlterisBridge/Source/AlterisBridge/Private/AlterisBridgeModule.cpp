@@ -1,6 +1,11 @@
 #include "AlterisBridgeModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/LightComponent.h"
+#include "Animation/MorphTarget.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 #include "Engine/Engine.h"
@@ -65,6 +70,10 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
         FaceMorphs.Reset();
         CurrentWeights.Reset();
         VisibleComponents.Reset();
+        Colors.Reset();
+        Camera.Reset();
+        KeyLight.Reset();
+        GEngine->GameViewport->EngineShowFlags.SetWireframe(false);
         CharacterFound = false;
     }
     if (!CharacterFound)
@@ -93,6 +102,37 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
                             FaceMorphs.Add(Name, Mesh);
                         }
                     }
+                    for (const UMorphTarget* Target : Asset->GetMorphTargets())
+                    {
+                        if (Target && Target->GetName().StartsWith(TEXT("AlterisCustomize_")))
+                        {
+                            FaceMorphs.Add(Target->GetFName(), Mesh);
+                        }
+                    }
+                }
+            }
+            if (APlayerController* Controller = World->GetFirstPlayerController())
+            {
+                TArray<AActor*> FocusActors;
+                UGameplayStatics::GetAllActorsWithTag(World, FName(TEXT("AlterisFaceFocus")), FocusActors);
+                if (FocusActors.Num() == 1)
+                {
+                    if (ACameraActor* ActiveCamera = Cast<ACameraActor>(Controller->GetViewTarget()))
+                    {
+                        Camera = ActiveCamera;
+                        OriginalCamera = ActiveCamera->GetActorTransform();
+                        CameraFocus = FocusActors[0]->GetActorLocation();
+                    }
+                }
+            }
+            TArray<AActor*> Lights;
+            UGameplayStatics::GetAllActorsWithTag(World, FName(TEXT("AlterisKeyLight")), Lights);
+            if (Lights.Num() == 1)
+            {
+                if (ULightComponent* Light = Lights[0]->FindComponentByClass<ULightComponent>())
+                {
+                    KeyLight = Light;
+                    LightIntensity = Light->Intensity;
                 }
             }
             TArray<TSharedPtr<FJsonValue>> Layers;
@@ -114,6 +154,33 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
                     Slots.Add(MakeShared<FJsonValueString>(Slot.ToString()));
                 }
                 Layer->SetArrayField(TEXT("material_slots"), Slots);
+                static const FName ColorParameters[] = {
+                    TEXT("AlterisSkinTint"), TEXT("AlterisEyeTint"), TEXT("AlterisHairTint"),
+                };
+                for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
+                {
+                    UMaterialInterface* Material = Component->GetMaterial(Index);
+                    if (!Material)
+                    {
+                        continue;
+                    }
+                    UMaterialInstanceDynamic* Dynamic = nullptr;
+                    for (const FName Name : ColorParameters)
+                    {
+                        FLinearColor Original;
+                        if (Material->GetVectorParameterValue(FMaterialParameterInfo(Name), Original))
+                        {
+                            if (!Dynamic)
+                            {
+                                Dynamic = Component->CreateDynamicMaterialInstance(Index);
+                            }
+                            if (Dynamic)
+                            {
+                                Colors.FindOrAdd(Name).Add({Dynamic, Original});
+                            }
+                        }
+                    }
+                }
                 if (USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(Component))
                 {
                     Layer->SetNumberField(TEXT("bones"), Skeletal->GetNumBones());
@@ -130,6 +197,14 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
                     Morphs.Add(MakeShared<FJsonValueString>(Pair.Key.ToString()));
                 }
                 Inspection->SetArrayField(TEXT("morph_targets"), Morphs);
+                Inspection->SetBoolField(TEXT("camera"), Camera.IsValid());
+                Inspection->SetBoolField(TEXT("light"), KeyLight.IsValid());
+                TSharedRef<FJsonObject> ColorOptions = MakeShared<FJsonObject>();
+                for (const auto& Pair : Colors)
+                {
+                    ColorOptions->SetStringField(Pair.Key.ToString(), TEXT("#") + Pair.Value[0].Original.ToFColor(true).ToHex().Left(6));
+                }
+                Inspection->SetObjectField(TEXT("colors"), ColorOptions);
                 FString Json;
                 const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
                 FJsonSerializer::Serialize(Inspection, Writer);
@@ -151,6 +226,13 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
         const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(PoseJson);
         FJsonSerializer::Deserialize(Reader, Pose);
     }
+    const TSharedPtr<FJsonObject>* Look = nullptr;
+    const TSharedPtr<FJsonObject>* Shape = nullptr;
+    if (Pose.IsValid() && Pose->TryGetObjectField(TEXT("look"), Look))
+    {
+        (*Look)->TryGetObjectField(TEXT("custom"), Shape);
+        ApplyLook(*Look);
+    }
     const float BlinkPhase = FMath::Fmod(World->GetTimeSeconds(), 4.7f);
     const float Blink = FMath::Max(0.f, 1.f - FMath::Abs(BlinkPhase - 4.2f) / .11f);
     for (const auto& Pair : FaceMorphs)
@@ -161,6 +243,13 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
             if (Pair.Key == FName(TEXT("eyeBlinkLeft")) || Pair.Key == FName(TEXT("eyeBlinkRight")))
             {
                 Weight = Blink;
+            }
+            else if (Pair.Key.ToString().StartsWith(TEXT("AlterisCustomize_")))
+            {
+                if (Shape)
+                {
+                    (*Shape)->TryGetNumberField(Pair.Key.ToString(), Weight);
+                }
             }
             else if (Pose.IsValid())
             {
@@ -203,6 +292,60 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
         FScreenshotRequest::RequestScreenshot(false);
     }
     return true;
+}
+
+void FAlterisBridgeModule::ApplyLook(const TSharedPtr<FJsonObject>& Look)
+{
+    bool Wireframe = false;
+    Look->TryGetBoolField(TEXT("wireframe"), Wireframe);
+    GEngine->GameViewport->EngineShowFlags.SetWireframe(Wireframe);
+    if (ULightComponent* Light = KeyLight.Get())
+    {
+        double Factor = 1.0;
+        Look->TryGetNumberField(TEXT("light"), Factor);
+        Light->SetIntensity(LightIntensity * FMath::Clamp(static_cast<float>(Factor), 0.f, 3.f));
+    }
+    const TSharedPtr<FJsonObject>* Changes = nullptr;
+    Look->TryGetObjectField(TEXT("colors"), Changes);
+    for (const auto& Pair : Colors)
+    {
+        FString Hex;
+        const bool Override = Changes && (*Changes)->TryGetStringField(Pair.Key.ToString(), Hex);
+        for (const FColorBinding& Binding : Pair.Value)
+        {
+            if (UMaterialInstanceDynamic* Material = Binding.Material.Get())
+            {
+                const FLinearColor Value = Override ? FLinearColor::FromSRGBColor(FColor::FromHex(Hex)) : Binding.Original;
+                Material->SetVectorParameterValue(Pair.Key, Value);
+            }
+        }
+    }
+    const TSharedPtr<FJsonObject>* View = nullptr;
+    if (ACameraActor* Actor = Camera.Get())
+    {
+        if (!Look->TryGetObjectField(TEXT("camera"), View))
+        {
+            Actor->SetActorTransform(OriginalCamera);
+            return;
+        }
+        double Yaw = 0.0, Pitch = 0.0, Zoom = 1.0, PanX = 0.0, PanY = 0.0;
+        (*View)->TryGetNumberField(TEXT("yaw"), Yaw);
+        (*View)->TryGetNumberField(TEXT("pitch"), Pitch);
+        (*View)->TryGetNumberField(TEXT("zoom"), Zoom);
+        (*View)->TryGetNumberField(TEXT("pan_x"), PanX);
+        (*View)->TryGetNumberField(TEXT("pan_y"), PanY);
+        if (FMath::IsNearlyZero(Yaw) && FMath::IsNearlyZero(Pitch) && FMath::IsNearlyEqual(Zoom, 1.0)
+            && FMath::IsNearlyZero(PanX) && FMath::IsNearlyZero(PanY))
+        {
+            Actor->SetActorTransform(OriginalCamera);
+            return;
+        }
+        const FVector Offset = OriginalCamera.GetLocation() - CameraFocus;
+        const FVector Pan = Offset.Size() * .25 * OriginalCamera.TransformVectorNoScale(FVector(0, PanX, PanY));
+        const FVector Position = CameraFocus + Pan + FRotator(Pitch, Yaw, 0).RotateVector(Offset) / FMath::Clamp(Zoom, .5, 3.0);
+        const FRotator Rotation = (CameraFocus + Pan - Position).Rotation();
+        Actor->SetActorLocationAndRotation(Position, Rotation);
+    }
 }
 
 void FAlterisBridgeModule::Capture(int32 Width, int32 Height, const TArray<FColor>& Pixels)

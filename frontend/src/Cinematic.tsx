@@ -1,3 +1,4 @@
+import { savedAppearance, UnrealLookControls, type StageLook } from './UnrealLookControls'
 import { expressions, morphTargets, mouthShapes, type FaceMotion } from './faceMotion'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { cinematicFrame, request } from './services/api'
@@ -5,15 +6,17 @@ import { cinematicFrame, request } from './services/api'
 type Inspection = {
   components: { id: string; type: string; material_slots: string[]; bones?: number }[]
   morph_targets: string[]
+  camera?: boolean; light?: boolean; colors?: Record<string, string>
 }
 
 export type CinematicHandle = { playSpeech: (audio: Blob, signal: AbortSignal, onStarted: () => void) => Promise<boolean> }
 
-export function Cinematic({ profile, stage, pose, inspect = false, muted = false, audioHandle }: {
-  profile: string; stage?: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>
+export function Cinematic({ profile, stage, pose, inspect = false, muted = false, audioHandle, onFps }: {
+  profile: string; stage?: string; pose?: () => FaceMotion; inspect?: boolean; muted?: boolean; audioHandle?: Ref<CinematicHandle>; onFps?: (fps: number) => void
 }) {
   const meter = useRef(pose)
   const stageSelection = useRef(stage)
+  const look = useRef<StageLook>({ custom: {}, colors: {} })
   stageSelection.current = stage
   const hidden = useRef<string[]>([])
   const previewPose = useRef('neutral')
@@ -23,6 +26,9 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
   const speechPath = useRef('')
   const useUnrealAudio = useRef(false)
   const [unrealAudio, setUnrealAudio] = useState(false)
+  const [measuredFps, setMeasuredFps] = useState<number>()
+  const fpsCallback = useRef(onFps)
+  fpsCallback.current = onFps
   const [speechReady, setSpeechReady] = useState(false)
   const video = useRef<HTMLDivElement>(null)
   meter.current = pose
@@ -73,7 +79,7 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
     const parent = video.current!
     speechPath.current = ''
     useUnrealAudio.current = false
-    setUnrealAudio(false); setSpeechReady(false)
+    setUnrealAudio(false); setSpeechReady(false); setMeasuredFps(undefined)
     hidden.current = []
     previewPose.current = 'neutral'
     setHiddenNames([]); setPoseName('neutral'); setInspection(null)
@@ -89,6 +95,7 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
       setFrame(''); setFailed(false); setStatus('Starting the packaged Unreal stage…')
       try {
         let currentStage = stageSelection.current
+        look.current = savedAppearance(profile, currentStage ?? "")
         const options = new URLSearchParams({ transport: webRtc ? 'webrtc' : 'jpeg' })
         if (currentStage) options.set('stage', currentStage)
         const result = await request<{ session: string; player_url: string | null }>(base + '?' + options, 'POST')
@@ -116,11 +123,13 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
         let started = performance.now()
         let nextInspection = 0
         let nextSpeechCheck = 0
+        let priorCount = 0, priorTime = performance.now()
         while (!controller.signal.aborted) {
           const wanted = stageSelection.current
           if (wanted && wanted !== currentStage) {
             await request(base + '/' + session + '/stage', 'PUT', { stage: wanted }, controller.signal)
             currentStage = wanted
+            look.current = savedAppearance(profile, wanted)
             started = performance.now()
             setStatus("Loading the selected Unreal stage…")
             hidden.current = []
@@ -129,7 +138,7 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
             nextSpeechCheck = 0; nextInspection = 0
           }
           const sample = inspect ? expressions[previewPose.current] ?? mouthShapes[previewPose.current] : meter.current?.()
-          const image = await cinematicFrame(base + '/' + session + '/frame', morphTargets(sample ?? {}), controller.signal, !webRtc, hidden.current)
+          const image = await cinematicFrame(base + '/' + session + '/frame', morphTargets(sample ?? {}), controller.signal, !webRtc, hidden.current, look.current)
           if (inspect && performance.now() >= nextInspection) {
             nextInspection = performance.now() + 1500
             void request<Inspection | null>(base + '/' + session + '/inspection', 'GET', undefined, controller.signal)
@@ -154,6 +163,18 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
             if (previous) URL.revokeObjectURL(previous)
           } else if (player && player.readyState >= 2 && !player.paused) {
             setStatus('')
+            const now = performance.now()
+            if (now - priorTime >= 1500) {
+              const quality = player.getVideoPlaybackQuality()
+              const current = quality.totalVideoFrames - quality.droppedVideoFrames
+              if (priorCount && current >= priorCount) {
+                const fps = Math.round((current - priorCount) * 1000 / (now - priorTime))
+                setMeasuredFps(fps)
+                fpsCallback.current?.(fps)
+              }
+              priorCount = current
+              priorTime = now
+            }
           } else if (performance.now() - started > 90000) {
             throw new Error('Unreal produced no video within 90 seconds. Check the cooked stage and runtime log.')
           }
@@ -175,6 +196,7 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
   }, [profile, attempt, webRtc, inspect])
   return <><div className="cinematic-view">
     <div ref={video} className="cinematic-video" hidden={!webRtc}/>
+    {measuredFps !== undefined && !status && <span className="fps-label">{measuredFps} FPS · WebRTC</span>}
     {frame && <img src={frame} alt="Live Unreal Engine viewport"/>}
     {status && <p role="status">{status}</p>}
     {speechReady && !unrealAudio && <button className="secondary cinematic-audio" onClick={() => {
@@ -191,6 +213,9 @@ export function Cinematic({ profile, stage, pose, inspect = false, muted = false
   </div>
   {inspection && <details>
     <summary>Inspect Unreal stage</summary>
+    <UnrealLookControls key={stage} profile={profile} stage={stage ?? ''} camera={Boolean(inspection.camera)}
+      light={Boolean(inspection.light)} morphs={inspection.morph_targets.filter(name => name.startsWith('AlterisCustomize_'))}
+      colors={inspection.colors ?? {}} onLook={value => { look.current = value }}/>
     {inspection.morph_targets.length > 0 && <label>Expression or mouth shape <select value={poseName} onChange={event => {
       previewPose.current = event.target.value
       setPoseName(event.target.value)

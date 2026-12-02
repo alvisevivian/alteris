@@ -113,13 +113,15 @@ class CinematicRuntime:
             shutil.rmtree(self.folder, ignore_errors=True)
             self.process = self.folder = self.session = self.watchdog = None
 
-    def frame(self, session, jaw, include_image=True, morphs=None, hidden=None):
+    def frame(self, session, jaw, include_image=True, morphs=None, hidden=None, look=None):
         if self.session != session:
             raise LookupError("The Unreal session ended.")
         self.touched = time.monotonic()
         if self.process.returncode is not None:
             raise RuntimeError(f"Unreal exited with code {self.process.returncode}.")
         pose = dict(morphs or {}, jawOpen=jaw, hidden=hidden or [])
+        if look is not None:
+            pose["look"] = look
         for filename, content in (("jaw.txt", str(jaw)), ("pose.json", json.dumps(pose))):
             next_value = self.folder / (filename + ".tmp")
             next_value.write_text(content, encoding="ascii")

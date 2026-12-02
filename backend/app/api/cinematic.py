@@ -69,9 +69,28 @@ async def change_stage(request: Request, profile: UUID, session: UUID, body: Sta
         raise HTTPException(409, str(exc)) from exc
 
 
+class CameraView(BaseModel):
+    yaw: float = Field(default=0, ge=-180, le=180)
+    pitch: float = Field(default=0, ge=-80, le=80)
+    zoom: float = Field(default=1, ge=.5, le=3)
+    pan_x: float = Field(default=0, ge=-1, le=1)
+    pan_y: float = Field(default=0, ge=-1, le=1)
+
+
+class StageLook(BaseModel):
+    camera: CameraView | None = None
+    wireframe: bool = False
+    light: float = Field(default=1, ge=0, le=3)
+    custom: dict[Annotated[str, Field(pattern=r"^AlterisCustomize_[A-Za-z0-9_]{1,48}$")],
+                 Annotated[float, Field(ge=0, le=1)]] = Field(default_factory=dict, max_length=48)
+    colors: dict[Literal["AlterisSkinTint", "AlterisEyeTint", "AlterisHairTint"],
+                 Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]] = Field(default_factory=dict)
+
+
 class ViewSample(BaseModel):
     jaw: float = Field(default=0, ge=0, le=1)
     include_image: bool = True
+    look: StageLook | None = None
     morphs: dict[Morph, Annotated[float, Field(ge=0, le=1)]] = Field(default_factory=dict)
     hidden: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(default_factory=list, max_length=64)
 
@@ -81,7 +100,8 @@ async def frame(request: Request, profile: UUID, session: UUID, body: ViewSample
     runtime = await authorized(request, profile)
     key = (str(profile), str(session))
     try:
-        pixels = runtime.frame(key, body.jaw, body.include_image, body.morphs, body.hidden)
+        pixels = runtime.frame(key, body.jaw, body.include_image, body.morphs, body.hidden,
+                               body.look.model_dump() if body.look else None)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except (RuntimeError, OSError) as exc:

@@ -456,7 +456,7 @@ function App() {
               {preferences?.mode === 'unreal' && !inCall && cinematicStages.length > 1 && <label className="cinematic-stage">Unreal character stage <select value={cinematicStage} onChange={event => setCinematicStage(event.target.value)}>
                 {cinematicStages.map(stage => <option key={stage.path} value={stage.path}>{stage.name}</option>)}
               </select></label>}
-              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} stage={cinematicStage} pose={speechMotion} muted={muted} audioHandle={cinematicAudio}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} stage={cinematicStage} pose={speechMotion} muted={muted} audioHandle={cinematicAudio} onFps={setMeasuredFps}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
                 fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
                 head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} pose={speechMotion}/>: <div className="stage-center">

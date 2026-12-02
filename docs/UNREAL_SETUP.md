@@ -89,3 +89,11 @@ In Face Studio, complete a scan and choose **Fit authorized local template**. Bl
 Cloud validation used Blender 4.3.2 with synthetic geometry. The FBX re-import retained the armature, fitted offsets and a jaw shape key, and the diffuse bake produced a readable albedo PNG. Face likeness and Unreal's FBX import require testing with the authorized template and scan.
 
 [Blender OBJ and FBX tools](https://docs.blender.org/manual/en/4.3/files/import_export.html) · [Unreal FBX morph target workflow](https://dev.epicgames.com/documentation/en-us/unreal-engine/fbx-morph-target-pipeline-in-unreal-engine)
+
+## Stage controls and appearance
+
+In the Unreal preview, Wireframe uses the viewport's show flag. Component toggles change visibility of actual mesh components on AlterisSubject. The inspector reports the imported material slot names and bone counts.
+
+For camera controls, put an actor tagged **AlterisFaceFocus** at the position to orbit around. The preview camera must be the active Camera Actor for Player 0. For the brightness slider, use a movable light actor tagged **AlterisKeyLight**. Face Studio uses the authored camera and light as initial values.
+
+Name an authored fitting morph **AlterisCustomize_Jaw_width**, for example, to offer a live slider for that morph. For color controls, author vector parameters named AlterisSkinTint, AlterisEyeTint or AlterisHairTint in the corresponding mesh materials and connect them to the appearance channels you want to expose. The editor displays only parameters the runtime discovers on the loaded stage. It can undo, redo, reset and save the adjustments per profile, stage and browser. The saved appearance is also applied when a call loads that stage. The WebRTC overlay measures decoded frames after playback begins.
