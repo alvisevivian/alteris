@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
+from typing import Annotated
 from uuid import UUID, uuid4
 
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi import APIRouter, HTTPException, Request
 
 from app.api.media import ASSETS, find_media, media_dir, profile_dir
@@ -125,4 +127,42 @@ async def delete_face_asset(request: Request, key: UUID, asset: UUID):
             removed.replace(path)
             raise
         removed.unlink(missing_ok=True)
+        return await profile_by_id(db, key)
+
+ShapeAmount = Annotated[float, Field(ge=-1, le=1)]
+
+
+class FaceShape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    head: ShapeAmount = 0
+    jaw: ShapeAmount = 0
+    chin: ShapeAmount = 0
+    nose: ShapeAmount = 0
+    eyes: ShapeAmount = 0
+    lips: ShapeAmount = 0
+
+
+@router.post("/profiles/{key}/face-assets/{asset}/variants")
+async def save_variant(request: Request, key: UUID, asset: UUID, shape: FaceShape):
+    async with database(request) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        profile = await profile_by_id(db, key)
+        if not profile["consent_likeness"] or profile["avatar_mesh_id"] != str(asset):
+            raise HTTPException(409, "The active face or its consent changed. Reopen the editor.")
+        directory = profile_dir(request.app, str(key))
+        original = directory / f"avatar-{asset}.json"
+        if not original.is_file():
+            raise HTTPException(404, "The selected mesh is missing.")
+        mesh = json.loads(original.read_text(encoding="utf-8"))
+        mesh["shape"] = shape.model_dump()
+        generation = str(uuid4())
+        target = directory / f"avatar-{generation}.json"
+        try:
+            target.write_text(json.dumps(mesh), encoding="utf-8")
+            await db.execute("UPDATE profiles SET avatar_mesh_id=?,face_approved=0,face_approved_at=NULL WHERE id=?",
+                             (generation, str(key)))
+            await db.commit()
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
         return await profile_by_id(db, key)

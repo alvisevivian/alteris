@@ -45,8 +45,8 @@ def decode_audio(source, output, stop):
     sound = np.flatnonzero(rms > threshold)
     if not len(sound):
         return None
-    # Prefer the densest 15-second region and keep the natural pauses inside it.
-    span = min(len(rms), 750)
+    # Prefer the densest 30-second region and keep the natural pauses inside it.
+    span = min(len(rms), 1500)
     scores = np.convolve((rms > threshold).astype("int16"), np.ones(span, dtype="int16"), mode="valid")
     start = int(np.argmax(scores))
     kept = sound[(sound >= start) & (sound < start + span)]

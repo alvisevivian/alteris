@@ -1,3 +1,4 @@
+import { FaceEditor } from './FaceEditor'
 import { ScanPanel } from './ScanPanel'
 import { deliveries } from './services/api'
 import { Cinematic } from './Cinematic'
@@ -298,7 +299,8 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
           {assets.map(asset => <option key={asset.id} value={asset.id}>{new Date(asset.created_ms).toLocaleString()} · {asset.id.slice(0, 8)}</option>)}
         </select></label>}
         {!selected?.face_media_id || !selected.consent_likeness ? <p className="notice">Record likeness consent and select a face in References.</p> : <>
-          {selected.avatar_mesh_id && <div className="avatar-preview"><Avatar profile={id} version={selected.avatar_mesh_id} demo={avatarDemo} expression={preferences.expression_intensity} reduced={preferences.reduced_motion} fps={preferences.avatar_fps || 30}
+          {selected.avatar_mesh_id && faceOnly && <FaceEditor key={selected.avatar_mesh_id} profile={selected} version={selected.avatar_mesh_id} settings={preferences} demo={avatarDemo} onSave={onSave}/>}
+          {selected.avatar_mesh_id && !faceOnly && <div className="avatar-preview"><Avatar profile={id} version={selected.avatar_mesh_id} demo={avatarDemo} expression={preferences.expression_intensity} reduced={preferences.reduced_motion} fps={preferences.avatar_fps || 30}
             brightness={preferences.avatar_brightness} resolution={preferences.avatar_resolution} head={preferences.head_motion} eyes={preferences.eye_motion} blink={preferences.blinking}/></div>}
           {selected.avatar_mesh_id && <FaceInspector profile={id} version={selected.avatar_mesh_id}/>}
           <div className="actions">

@@ -4,7 +4,7 @@ import { openRecordingStream, recordStream } from './recording'
 import type { Recording } from './recording'
 import { request, speech, streamReply } from './services/api'
 import type { Health, Message, Preferences, Profile, Thread, VoiceTuning } from './services/api'
-import { takeSpeechPart } from './voiceAudio'
+import { prepareSpokenText, takeSpeechPart } from './voiceAudio'
 
 type Session = {
   controller: AbortController
@@ -148,7 +148,7 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
     let queue = Promise.resolve()
 
     function enqueue(text: string) {
-      const sentence = text.replace(/[*_#`]/g, '').trim()
+      const sentence = prepareSpokenText(text)
       if (!sentence) return
       queue = queue.then(async () => {
         if (signal.aborted || audioError) return

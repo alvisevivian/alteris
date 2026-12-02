@@ -323,7 +323,7 @@ async def thread_stream(request: Request, key: UUID, body: MessageIn):
                         await db.execute("UPDATE conversations SET title=? WHERE id=? AND title='New conversation'", (prompt[:80], ident))
                     history.append({"role": "user", "content": prompt})
                 await db.commit()
-            system = "\n\n".join(filter(None, [config.instructions, f"Preferred response language (language code): {profile['language']}.",
+            system = "\n\n".join(filter(None, ["You are Alteris, a helpful conversational AI assistant. Answer naturally and clearly, follow the user’s instructions, and be concise when speaking.", config.instructions, f"Preferred response language (language code): {profile['language']}.",
                                                 profile["personality"], profile["instructions"]]))
             messages = [{"role": "system", "content": system}]
             remaining = config.context_length * 3

@@ -1,3 +1,4 @@
+import { prepareSpokenText, takeSpeechPart } from './voiceAudio'
 import { Cinematic } from './Cinematic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -219,17 +220,20 @@ function App() {
     let id = thread
     let buffer = ''
     let queue = Promise.resolve()
+    let generation = Promise.resolve()
     const play = inCall && preferences.mode !== 'text' && profile.voice_approved
     const audioController = new AbortController()
     const audioSignal = audioController.signal
     if (play) responseAudio.current = audioController
     const enqueue = (value: string) => {
-      const phrase = value.replace(/[*_#`]/g, '').trim()
+      const phrase = prepareSpokenText(value)
       if (!play || !phrase || audioSignal.aborted) return
+      const pendingAudio = generation.then(() => speech(profile.id, phrase.slice(0, 600), audioSignal, savedVoiceTuning(profile.id)))
+      generation = pendingAudio.then(() => {}, () => {})
       queue = queue.then(async () => {
+        const blob = await pendingAudio
         if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
-        const blob = await speech(profile.id, phrase.slice(0, 600), audioSignal, savedVoiceTuning(profile.id))
         if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return
@@ -275,11 +279,8 @@ function App() {
         setMessages(items => [...items.slice(0, -1), { role: 'assistant', content: full }])
         if (!play || audioSignal.aborted) return
         buffer += event.text
-        const boundary = buffer.match(/^[\s\S]{8,}?[.!?](?=\s)/)
-        if (boundary || buffer.length > 420) {
-          const end = boundary?.[0].length ?? (buffer.lastIndexOf(' ', 400) > 0 ? buffer.lastIndexOf(' ', 400) : 400)
-          enqueue(buffer.slice(0, end)); buffer = buffer.slice(end)
-        }
+        let next = takeSpeechPart(buffer)
+        while (next) { enqueue(next.part); buffer = next.rest; next = takeSpeechPart(buffer) }
       })
       enqueue(buffer)
     } catch (issue) {

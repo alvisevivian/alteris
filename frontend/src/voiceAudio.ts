@@ -77,3 +77,7 @@ export function splitSpeech(text: string) {
   }
   return packed
 }
+
+export function prepareSpokenText(text: string) {
+  return text.replace(/\p{Extended_Pictographic}/gu, ' ').replace(/[️‍]/g, '').replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim()
+}
