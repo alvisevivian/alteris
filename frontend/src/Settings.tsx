@@ -17,7 +17,7 @@ type Diagnostics = {
   tts: { latency_ms?: number; real_time_factor?: number }; active_media_jobs: number; python: string
 }
 const size = (bytes: number) => bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
-const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Performance', cinematic: 'Cinematic' }
+const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)' }
 
 export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostControls }: {
   preferences: Preferences; onSave: (value: Preferences) => void; measuredFps?: number; firstAudioMs?: number; hostControls: boolean
@@ -107,7 +107,6 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
         <label>Experience mode <select value={form.mode} onChange={event => set('mode', event.target.value as Preferences['mode'])}>
           {Object.entries(modes).map(([code, name]) => <option value={code} key={code}>{name}</option>)}
         </select></label>
-        <label className="check"><input type="checkbox" checked={form.startup_animation} onChange={event => set('startup_animation', event.target.checked)}/> Show the original Alteris startup animation</label>
         <label className="check"><input type="checkbox" checked={form.reduced_motion} onChange={event => set('reduced_motion', event.target.checked)}/> Reduce interface motion</label>
       </>}
       {tab === 'Intelligence' && <>
@@ -145,7 +144,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
         <label className="check"><input type="checkbox" checked={form.allow_auto_send} onChange={event => set('allow_auto_send', event.target.checked)}/> Send microphone transcripts immediately</label>
       </>}
       {tab === 'Avatar' && <>
-        <div className="form-intro"><h3>Avatar and rendering</h3><p>Performance targets 30 FPS. Cinematic targets up to 60 FPS and a higher pixel density. The browser reports the frame rate actually reached.</p></div>
+        <div className="form-intro"><h3>Avatar and rendering</h3><p>Standard renders a lightweight textured face. High quality targets 60 FPS and a higher pixel density. The browser reports the frame rate actually reached.</p></div>
         <div className="field-grid">
           <label>Render target <select value={form.avatar_fps} onChange={event => set('avatar_fps', +event.target.value as Preferences['avatar_fps'])}>
             <option value={0}>Use experience mode</option><option value={24}>24 FPS</option><option value={30}>30 FPS</option><option value={60}>60 FPS</option>

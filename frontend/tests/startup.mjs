@@ -7,7 +7,7 @@ const address = server.httpServer.address()
 const url = 'http://127.0.0.1:' + address.port
 let browser
 try {
-  browser = await chromium.launch({ channel: 'msedge' })
+  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'msedge' })
   for (const startup_animation of [true, false]) {
     const page = await browser.newPage({ reducedMotion: startup_animation ? 'no-preference' : 'reduce' })
     const errors = []
@@ -20,10 +20,11 @@ try {
     })
     await page.goto(url)
     const intro = page.getByRole('img', { name: 'Alteris startup' })
-    if (startup_animation) {
-      await intro.waitFor()
-      assert.equal(await page.locator('main').evaluate(main => main.inert), true)
-      await intro.waitFor({ state: 'detached', timeout: 25000 })
+    for (const refresh of [false, true]) {
+      if (refresh) await page.reload()
+      await page.getByRole('main').waitFor()
+      assert.equal(await page.locator('main').evaluate(main => main.inert), false)
+      assert.equal(await intro.count(), 0)
     }
     await page.getByRole('button', { name: 'Profile Studio', exact: true }).click()
     await page.getByRole('heading', { name: 'Create a profile' }).waitFor()
@@ -31,7 +32,7 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
   }
-  console.info('ASCII startup, reduced-motion bypass and Profile Studio open correctly.')
+  console.info('Direct startup, refresh and Profile Studio passed.')
 } finally {
   await browser?.close()
   await new Promise(resolve => server.httpServer.close(resolve))

@@ -272,7 +272,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
               <button className="secondary" aria-pressed={avatarDemo} onClick={() => setAvatarDemo(!avatarDemo)}>Preview movement</button>
               <button className="secondary" disabled={busy || selected.face_approved} onClick={() => void action(async () => {
                 onSave(await request<Profile>('/profiles/' + id + '/avatar-approval', 'POST'))
-                setNotice('Avatar approved for Performance and Cinematic calls.')
+                setNotice('Avatar approved for Standard avatar calls.')
               })}>{selected.face_approved ? 'Approved' : 'Approve avatar'}</button>
             </>}
           </div>

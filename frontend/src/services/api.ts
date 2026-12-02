@@ -16,7 +16,7 @@ export type Profile = ProfileData & {
   avatar_mesh_id: string | null; face_approved_at: string | null; voice_transcript: string | null
 }
 export type Preferences = {
-  theme: 'dark' | 'light' | 'system'; startup_animation: boolean; reduced_motion: boolean
+  theme: 'dark' | 'light' | 'system'; reduced_motion: boolean
   mode: 'text' | 'voice' | 'performance' | 'cinematic'; model: string; temperature: number
   ollama_url: string; keep_alive_minutes: number
   context_length: number; max_tokens: number; instructions: string; speech_speed: number

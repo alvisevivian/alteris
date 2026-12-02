@@ -14,9 +14,9 @@
 
 ## Overview
 
-Alteris combines local Ollama chat, Whisper speech recognition, Qwen3-TTS voice cloning and a browser-rendered facial mesh. The call workspace offers streaming text, conversation history, microphone and camera controls, and a collapsible conversation panel. Light, dark and system themes retain the original blue ASCII intro.
+Alteris combines local Ollama chat, Whisper speech recognition, Qwen3-TTS voice cloning and a browser-rendered facial mesh. The call workspace offers streaming text, conversation history, microphone and camera controls, and a collapsible conversation panel. The workspace opens directly in the saved theme.
 
-Text-only skips speech and avatar rendering. Voice-only plays cloned speech during calls. Performance renders an approved avatar at a target of 30 FPS. Cinematic uses the same facial model at higher browser pixel density and up to 60 FPS. Both visual modes can play an approved voice. The interface displays observed FPS, which depends on the client and viewport. Avatar settings include FPS, resolution, lighting and motion controls.
+Text-only skips speech and avatar rendering. Voice-only plays cloned speech during calls. Standard renders an approved avatar at a target of 30 FPS. Standard (high quality) uses the same facial model at higher browser pixel density and up to 60 FPS. Both visual modes can play an approved voice. The interface displays observed FPS, which depends on the client and viewport. Avatar settings include FPS, resolution, lighting and motion controls.
 
 ## Quick start
 
@@ -88,7 +88,7 @@ Measured on the RTX 5090 running driver 621.24 with PyTorch 2.8.0+cu128. These a
 | Browser send to first cloned audio | 12.68 s on one fresh-server test |
 | Ollama single short reply | 3.50 s first token, 3.55 s total, 163.12 tokens/s evaluation |
 
-`pytest` checks profile/settings persistence, deletion, and private access. `npm test` exercises the ASCII startup and reduced-motion behavior in Edge. The synthetic live test exercised browser camera and microphone streams, real Whisper transcription, streaming replies, actual Qwen playback and interruption, and a 390 px layout. The local API test also exercised audio, PNG and MKV uploads, face frame and audio extraction, voice and avatar approval, and persisted chat. WebKit iPhone emulation passed the mobile layout, settings, call controls and WebGL avatar. Physical iPhone Safari through the public tunnel and every advertised media format still need independent validation.
+`pytest` checks profile/settings persistence, deletion, and private access. `npm test` checks immediate access on first load and refresh with both motion preferences. The synthetic live test exercised browser camera and microphone streams, real Whisper transcription, streaming replies, actual Qwen playback and interruption, and a 390 px layout. The local API test also exercised audio, PNG and MKV uploads, face frame and audio extraction, voice and avatar approval, and persisted chat. WebKit iPhone emulation passed the mobile layout, settings, call controls and WebGL avatar. Physical iPhone Safari through the public tunnel and every advertised media format still need independent validation.
 
 The facial engine is a front-facing textured mesh with estimated depth. It supports blinking, eye and head motion, and audio-driven mouth animation. It does not reconstruct the back of a head or infer phoneme-specific visemes. It is not a photorealistic multi-view Gaussian or MetaHuman reconstruction. Voice uses one selected reference and segment synthesis. Longer segments can arrive slower than playback. The microphone uses a manually started turn with an optional silence cutoff.
 

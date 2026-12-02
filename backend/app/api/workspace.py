@@ -59,7 +59,6 @@ ExperienceMode = Literal['text', 'voice', 'performance', 'cinematic']
 
 class Preferences(BaseModel):
     theme: Literal["dark", "light", "system"] = "system"
-    startup_animation: bool = True
     reduced_motion: bool = False
     mode: ExperienceMode = 'text'
     model: str = Field(default=environment.ollama_model, min_length=1, max_length=150)

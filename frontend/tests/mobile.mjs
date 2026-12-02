@@ -8,7 +8,6 @@ try {
   const page = await browser.newPage({ ...devices['iPhone 14'] })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(() => sessionStorage.setItem('alteris:intro', '1'))
   await page.goto(URL)
   await page.getByRole('heading', { name: 'Synthetic QA', exact: true }).waitFor()
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))

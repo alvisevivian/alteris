@@ -7,7 +7,6 @@ import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { VoiceStudio } from './VoiceStudio'
-import { Startup } from './features/startup/Startup'
 import { assetURL, health, request, speech, streamReply } from './services/api'
 import type { Health, Message, Preferences, Profile, Thread } from './services/api'
 import { record } from './recording'
@@ -15,13 +14,12 @@ import type { Recording } from './recording'
 import './styles/app.css'
 
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error)
-const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Performance', cinematic: 'Cinematic' }
+const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard', cinematic: 'Standard (high quality)' }
 
 function App() {
   const [preferences, setPreferences] = useState<Preferences>()
   const [savingMode, setSavingMode] = useState(false)
   const [access, setAccess] = useState({ shared: false, host_controls: true })
-  const [startup, setStartup] = useState(() => !sessionStorage.getItem('alteris:intro'))
   const [connection, setConnection] = useState<Health>()
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [profileId, setProfileId] = useState(() => localStorage.getItem('alteris:profile') ?? '')
@@ -63,7 +61,6 @@ function App() {
   const profile = profiles.find(item => item.id === profileId)
   const previewRef = useCallback((element: HTMLVideoElement | null) => { if (element && camera) element.srcObject = camera }, [camera])
 
-  const finishIntro = useCallback(() => { sessionStorage.setItem('alteris:intro', '1'); setStartup(false) }, [])
   useEffect(() => {
     void request<typeof access>('/access').then(setAccess).catch(() => {})
     void Promise.all([request<Preferences>('/settings'), request<Profile[]>('/profiles')]).then(([saved, list]) => {
@@ -344,15 +341,13 @@ function App() {
     void createThread().catch(issue => setError(describe(issue)))
   }
 
-  const introVisible = Boolean(preferences?.startup_animation && !preferences.reduced_motion && startup)
   const status = transcribing ? 'Transcribing' : mic ? 'Listening' : speaking ? 'Speaking' : pending ? 'Generating'
     : inCall ? 'In session' : 'Ready when you are'
   const mode = preferences ? modes[preferences.mode] : 'Text-only'
   const showAvatar = Boolean(inCall && profile?.face_approved && profile.avatar_mesh_id && ['cinematic', 'performance'].includes(preferences?.mode ?? ''))
   const title = threads.find(item => item.id === thread)?.title ?? 'Conversation'
   return <>
-    {introVisible && <Startup onDone={finishIntro}/>}
-    <main className="shell" inert={introVisible} aria-hidden={introVisible}>
+    <main className="shell">
       <header className="topbar">
         <a className="wordmark" href="./" aria-label="Alteris home">alteris<span>.</span></a>
         <span className="top-divider"/>

@@ -13,7 +13,6 @@ try {
   const page = await browser.newPage({ permissions: ['microphone', 'camera'], viewport: { width: 1200, height: 850 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(() => sessionStorage.setItem('alteris:intro', '1'))
   await page.goto(URL)
   await page.getByRole('heading', { name: 'Synthetic QA', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Start call' }).click()
