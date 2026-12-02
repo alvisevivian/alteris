@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 from app.api.media import MAX_SIZE, media_dir
 from app.api.workspace import database, now, profile_by_id, row, rows
 from app.engines.animation.lipsync import analyze, executable
-from app.engines.tts.catalog import FOLDERS, installed
+from app.engines.tts.catalog import CHATTERBOX_LANGUAGES, FOLDERS, installed
 from app.engines.tts.tuning import Delivery, VoiceTuning
 
 router = APIRouter()
@@ -64,8 +64,21 @@ async def synthesize(request, text, source, transcript, language, output, tuning
         await asyncio.wait_for(request.app.state.voice_slots.acquire(), timeout=120)
     except TimeoutError as exc:
         raise HTTPException(503, "Voice generation is busy. Try again shortly.") from exc
+    state = request.app.state
+
+    def generate():
+        engine = state.tts
+        if not direction and tuning and tuning.model == "chatterbox":
+            state.tts.unload()
+            engine = state.chatterbox
+        elif chatterbox := getattr(state, "chatterbox", None):
+            chatterbox.unload()
+        return engine.synthesize(text, source, transcript, language, output, tuning, direction)
+
     try:
-        task = asyncio.create_task(asyncio.to_thread(request.app.state.tts.synthesize, text, source, transcript, language, output, tuning, direction))
+        if not direction and tuning and tuning.model == "chatterbox" and language.split("-")[0] not in CHATTERBOX_LANGUAGES:
+            raise HTTPException(422, "Chatterbox does not support the selected profile language.")
+        task = asyncio.create_task(asyncio.to_thread(generate))
         try:
             metrics = await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -75,10 +88,12 @@ async def synthesize(request, text, source, transcript, language, output, tuning
                 output.unlink(missing_ok=True)
             raise
         request.app.state.last_tts = metrics
+    except HTTPException:
+        raise
     except Exception as exc:
         output.unlink(missing_ok=True)
         logger.exception("Voice generation failed")
-        raise HTTPException(503, "Qwen3-TTS generation failed. Check local model readiness and the application logs.") from exc
+        raise HTTPException(503, "Voice generation failed. Check local model readiness and the application logs.") from exc
     finally:
         request.app.state.voice_slots.release()
     return metrics
@@ -169,7 +184,8 @@ async def speech(request: Request, key: UUID, body: Speech):
 
 @router.get("/voice-models")
 async def voice_models(request: Request):
-    return {key: installed(request.app.state.models_dir, key) for key in FOLDERS}
+    return {**{key: installed(request.app.state.models_dir, key) for key in FOLDERS},
+            "chatterbox": request.app.state.chatterbox.installed()}
 
 
 class DesignedSpeech(BaseModel):

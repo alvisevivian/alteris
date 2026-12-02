@@ -44,8 +44,26 @@ def main():
     ROOT.mkdir(exist_ok=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--advanced-voices", action="store_true")
+    parser.add_argument("--chatterbox", action="store_true")
+    args = parser.parse_args()
+    if args.chatterbox:
+        from app.engines.tts.catalog import CHATTERBOX_FILES, CHATTERBOX_REPO, CHATTERBOX_REVISION
+        from huggingface_hub import hf_hub_download
+
+        path = ROOT / "chatterbox-multilingual"
+        if not verified(path, CHATTERBOX_REVISION, CHATTERBOX_FILES):
+            snapshot_download(CHATTERBOX_REPO, revision=CHATTERBOX_REVISION, local_dir=path,
+                              allow_patterns=list(CHATTERBOX_FILES), max_workers=3, force_download=True)
+        if not verified(path, CHATTERBOX_REVISION, CHATTERBOX_FILES):
+            raise RuntimeError("Could not verify Chatterbox files.")
+        hf_hub_download(CHATTERBOX_REPO, "Cangjie5_TC.json", revision=CHATTERBOX_REVISION, cache_dir=path)
+        ref = path / "models--ResembleAI--chatterbox" / "refs" / "main"
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_text(CHATTERBOX_REVISION, encoding="utf-8")
+        print("Verified Chatterbox Multilingual v2.", flush=True)
+        return
     choices = list(SPEECH)
-    if parser.parse_args().advanced_voices:
+    if args.advanced_voices:
         from app.engines.tts.catalog import REQUIRED, FOLDERS
         choices.extend([
             ("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3", FOLDERS["base-1.7b"], REQUIRED),

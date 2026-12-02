@@ -9,7 +9,7 @@ import { joinWav, splitSpeech, waveDuration } from './voiceAudio'
 
 const MAX_TEXT = 3000
 const defaultTuning: VoiceTuning = {
-  speed: 1, pitch: 0, volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
+  exaggeration: .5, guidance: .5, speed: 1, pitch: 0, volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
 }
 type VoiceChatModel = { name: string; size: number; capabilities?: string[] }
 
@@ -182,9 +182,10 @@ export function VoiceStudio() {
   }
 
   function slider({ key, label, min, max, step, unit = '', decimals = 0 }: Control) {
+    const current = tuning[key] ?? defaultTuning[key]
     return <label key={key} className="voice-range">
-      <span>{label}<output>{tuning[key].toFixed(decimals)}{unit}</output></span>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={tuning[key]} disabled={Boolean(progress)}
+      <span>{label}<output>{current?.toFixed(decimals)}{unit}</output></span>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={current} disabled={Boolean(progress)}
         onChange={event => setTuning(old => ({ ...old, [key]: Number(event.target.value) }))}/>
     </label>
   }
@@ -263,7 +264,7 @@ export function VoiceStudio() {
             setDesign(id === 'design-1.7b')
             if (id !== 'design-1.7b') setTuning(old => ({ ...old, model: id as CloneModel }))
           }}>
-            {Object.entries({ 'base-0.6b': 'Qwen Base 0.6B · clone', 'base-1.7b': 'Qwen Base 1.7B · clone',
+            {Object.entries({ 'base-0.6b': 'Qwen Base 0.6B · clone', 'base-1.7b': 'Qwen Base 1.7B · clone', chatterbox: 'Chatterbox Multilingual v2 · clone',
               ...(mode === 'render' ? { 'design-1.7b': 'Qwen VoiceDesign 1.7B · original voice' } : {}) }).map(([id, name]) =>
               <option key={id} value={id} disabled={!available[id]}>{name}{available[id] ? '' : ' · weights missing'}</option>)}
           </select></label>
@@ -279,7 +280,7 @@ export function VoiceStudio() {
             <label>Voice direction <textarea maxLength={1000} value={direction} onChange={event => setDirection(event.target.value)}/></label>
             <small>Each segment designs a voice from your description. Longer scripts can vary in identity.</small>
           </> : <>
-            <small>Cloning uses the selected recording for identity and delivery. Base models accept no written voice direction.</small>
+            <small>Cloning uses the selected recording for speaker identity. Native expressivity controls depend on the speech model.</small>
             <label>Recorded delivery <select value={tuning.delivery ?? ''} disabled={Boolean(progress)} onChange={event => setTuning(old => ({ ...old, delivery: event.target.value || undefined }))}>
               <option value="">Current approved reference</option>
               {deliveries.map(style => <option key={style} value={style} disabled={!styles.some(item => item.delivery === style)}>{style}</option>)}
@@ -295,8 +296,11 @@ export function VoiceStudio() {
           {soundControls.map(slider)}
           <details>
             <summary>Advanced synthesis</summary>
-            <p>These controls affect how Qwen samples the delivery. The profile reference stays the same.</p>
-            {engineControls.map(slider)}
+            {engineControls.filter(control => control.key !== 'top_k' || voiceModel !== 'chatterbox').map(slider)}
+            {voiceModel === 'chatterbox' && <>
+              {slider({ key: 'exaggeration', label: 'Emotion intensity', min: 0, max: 1, step: .05, decimals: 2 })}
+              {slider({ key: 'guidance', label: 'Generation guidance', min: 0, max: 1, step: .05, decimals: 2 })}
+            </>}
           </details>
         </aside>
       </div>

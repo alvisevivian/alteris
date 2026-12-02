@@ -21,6 +21,7 @@ from app.engines.animation.bridge import AnimationBridge
 from app.engines.animation.landmark import LandmarkAvatar
 from app.engines.llm.ollama import OllamaEngine
 from app.engines.stt.faster_whisper import FasterWhisperEngine
+from app.engines.tts.chatterbox import ChatterboxEngine
 from app.engines.tts.qwen import QwenTTSEngine
 from app.orchestrator.session import SessionOrchestrator
 
@@ -120,6 +121,7 @@ async def lifespan(app: FastAPI):
     app.state.orchestrator = SessionOrchestrator(app.state.llm)
     app.state.stt = FasterWhisperEngine(app.state.models_dir / "whisper-small")
     app.state.tts = QwenTTSEngine(app.state.models_dir / "qwen3-tts-0.6b")
+    app.state.chatterbox = ChatterboxEngine(app.state.models_dir)
     app.state.avatar = LandmarkAvatar(app.state.models_dir / "face_landmarker.task")
     app.state.reconstruction_slots = asyncio.Semaphore(1)
     app.state.media_jobs = {}
@@ -133,6 +135,7 @@ async def lifespan(app: FastAPI):
     yield
     await app.state.scans.cancel()
     await app.state.cinematic.stop()
+    await asyncio.to_thread(app.state.chatterbox.unload)
     jobs = list(app.state.media_jobs.values())
     for _, stop in jobs:
         stop.set()

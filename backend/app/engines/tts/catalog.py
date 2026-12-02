@@ -1,6 +1,15 @@
 from typing import Literal
 
-CloneModel = Literal["base-0.6b", "base-1.7b"]
+CloneModel = Literal["base-0.6b", "base-1.7b", "chatterbox"]
+CHATTERBOX_FILES = {
+    "ve.pt": 5698626,
+    "s3gen.pt": 1057165844,
+    "t3_mtl23ls_v2.safetensors": 2143989752,
+    "grapheme_mtl_merged_expanded_v1.json": 69989,
+}
+CHATTERBOX_LANGUAGES = frozenset("ar da de el en es fi fr he hi it ja ko ms nl no pl pt ru sv sw tr zh".split())
+CHATTERBOX_REPO = "ResembleAI/chatterbox"
+CHATTERBOX_REVISION = "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"
 FOLDERS = {
     "base-0.6b": "qwen3-tts-0.6b",
     "base-1.7b": "qwen3-tts-1.7b",

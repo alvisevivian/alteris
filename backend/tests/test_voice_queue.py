@@ -38,3 +38,23 @@ async def test_voice_requests_wait_and_cancellation_does_not_release_running_eng
     assert (await second)["text"] == "second"
     assert not (tmp_path / "first").exists()
     assert calls == ["first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_chatterbox_routes_the_approved_reference_and_native_controls(tmp_path):
+    from app.engines.tts.tuning import VoiceTuning
+
+    events = []
+    reference = tmp_path / "approved.wav"
+
+    def run(text, source, transcript, language, output, tuning, direction):
+        events.append((text, source, language, tuning.exaggeration, tuning.guidance))
+        return {"audio_seconds": 1}
+
+    qwen = SimpleNamespace(unload=lambda: events.append("unloaded Qwen"))
+    state = SimpleNamespace(voice_slots=asyncio.Semaphore(1), tts=qwen,
+                            chatterbox=SimpleNamespace(synthesize=run))
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    tuning = VoiceTuning(model="chatterbox", exaggeration=.8, guidance=.4)
+    await synthesize(request, "Ciao!", reference, "", "it", tmp_path / "voice.wav", tuning)
+    assert events == ["unloaded Qwen", ("Ciao!", reference, "it", .8, .4)]

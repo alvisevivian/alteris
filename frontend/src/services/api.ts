@@ -111,8 +111,8 @@ export function upload(profile: string, file: File, progress: (loaded: number, t
 
 export const deliveries = ['neutral','calm','angry','happy','sad','excited','worried','friendly','confident',
   'serious','sarcastic','whispering','energetic','dramatic','narration','professional','conversational'] as const
-export type CloneModel = 'base-0.6b' | 'base-1.7b'
-export type VoiceTuning = { delivery?: string; model?: CloneModel; speed: number; pitch: number; volume_db: number; temperature: number; top_p: number; top_k: number; repetition_penalty: number }
+export type CloneModel = 'base-0.6b' | 'base-1.7b' | 'chatterbox'
+export type VoiceTuning = { delivery?: string; model?: CloneModel; exaggeration?: number; guidance?: number; speed: number; pitch: number; volume_db: number; temperature: number; top_p: number; top_k: number; repetition_penalty: number }
 
 export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning) {
   const response = await fetch(root + '/profiles/' + profile + '/speech', { method: 'POST', signal,

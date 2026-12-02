@@ -21,3 +21,13 @@ VoiceDesign creates an original voice from the written direction and selected la
 ## Expressive recordings for a cloned speaker
 
 In Manage profile voices, upload audio or a video of the same authorized speaker. Select the prepared speech as the voice reference, generate a preview, label the delivery heard in the recording, and approve it. Repeat with another recording. Selecting a new default keeps earlier approved deliveries. In Voice Studio choose a recorded delivery and listen to its original sample alongside the generated WAV. The clone engine conditions on that sample and transcript. Similarity and emotional transfer depend on the material. Directiveness and intensity are not calibrated parameters of this model. Revoking voice consent clears all delivery approvals.
+
+## Chatterbox Multilingual v2
+
+Install Python 3.14 alongside the existing Python 3.12 environment. Then run `.\scripts\install-chatterbox.ps1` from the repository and restart Alteris. This installs the official Chatterbox 0.1.7 package in its own local environment with PyTorch 2.9.1 CUDA 12.8 and downloads approximately 3.2 GB of pinned MIT-licensed model files. Setup needs access to the package and model registries. The inference worker uses local weights and sets offline mode for Hugging Face model access.
+
+Select **Chatterbox Multilingual v2** in Voice Studio to clone the approved reference in Italian, English or another supported language. The engine's native **Emotion intensity** adjusts exaggeration and **Generation guidance** maps directly to its CFG parameter. The recorded delivery setting chooses the conditioning sample. **Voice direction** remains a VoiceDesign feature. To use the clone engine in calls, save the profile's clone settings in Voice Studio. Alteris unloads the other voice engine when switching families.
+
+The API dispatch and dependency resolution can be checked in the cloud. Audio quality, GPU memory, and inference latency need Windows RTX 5090 validation.
+
+[Chatterbox source and license](https://github.com/resemble-ai/chatterbox) · [Installed model release](https://huggingface.co/ResembleAI/chatterbox/tree/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18)

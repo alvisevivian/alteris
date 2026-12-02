@@ -113,7 +113,7 @@ def test_directed_speech_and_clone_routes_are_distinct(client, monkeypatch):
     assert response.status_code == 200 and response.content.startswith(b"RIFF")
     assert calls == [(None, "it", "Calm")]
     assert not list(app.state.data_dir.glob("speech-*.wav"))
-    assert set(client.get("/api/v1/voice-models").json()) == {"base-0.6b", "base-1.7b", "design-1.7b"}
+    assert set(client.get("/api/v1/voice-models").json()) == {"base-0.6b", "base-1.7b", "design-1.7b", "chatterbox"}
 
 
 def test_saved_face_assets_keep_references_and_reset_approval(client):

@@ -38,6 +38,9 @@ def engine_status(request):
         installed = all((path / filename).is_file() and (path / filename).stat().st_size for filename in required)
         size = sum(file.stat().st_size for file in path.rglob("*") if file.is_file() and ".cache" not in file.parts)
         assets.append({"name": name, "installed": installed, "size": size})
+    path = state.chatterbox.weights
+    size = sum(file.stat().st_size for file in path.glob("*") if file.is_file())
+    assets.append({"name": "Chatterbox Multilingual v2", "installed": state.chatterbox.installed(), "size": size})
     face = state.models_dir / "face_landmarker.task"
     assets.append({"name": "MediaPipe Face Landmarker", "installed": face.is_file(), "size": face.stat().st_size if face.is_file() else 0})
     return {"packages": packages, "assets": assets, "disk_free": shutil.disk_usage(state.models_dir).free}
@@ -123,7 +126,9 @@ async def unload(request: Request):
     if state.voice_slots.locked() or state.transcription_slots.locked() or state.active_conversations or state.media_jobs:
         raise HTTPException(409, 'Wait for local inference and media preparation to finish.')
     config = await get_settings(request)
-    await asyncio.gather(asyncio.to_thread(state.tts.unload), asyncio.to_thread(state.stt.unload))
+    async with state.voice_slots:
+        await asyncio.gather(asyncio.to_thread(state.tts.unload), asyncio.to_thread(state.chatterbox.unload),
+                             asyncio.to_thread(state.stt.unload))
     try:
         await OllamaEngine(config.ollama_url, config.model).unload()
     except httpx.HTTPError as error:

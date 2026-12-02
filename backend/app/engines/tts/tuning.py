@@ -15,6 +15,8 @@ Delivery = Literal["neutral", "calm", "angry", "happy", "sad", "excited", "worri
 class VoiceTuning(BaseModel):
     delivery: Delivery | None = None
     model: CloneModel = "base-0.6b"
+    exaggeration: float = Field(default=.5, ge=0, le=1)
+    guidance: float = Field(default=.5, ge=0, le=1)
     speed: float = Field(default=1, ge=.65, le=1.6)
     pitch: float = Field(default=0, ge=-6, le=6)
     volume_db: float = Field(default=0, ge=-12, le=6)
