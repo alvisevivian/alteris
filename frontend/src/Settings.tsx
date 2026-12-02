@@ -7,7 +7,7 @@ import type { Preferences } from './services/api'
 type Inventory = {
   ollama: { name: string; size: number; capabilities?: string[] }[]
   ollama_error?: string | null
-  assets: { name: string; installed: boolean; size: number }[]
+  assets: { id?: string; name: string; installed: boolean; size: number; source?: string; revision?: string; license?: string }[]
   packages: Record<string, string | null>
   disk_free: number
 }
@@ -33,6 +33,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
   const [busy, setBusy] = useState(false)
   const [downloads, setDownloads] = useState<DownloadJob[]>([])
   const [downloadName, setDownloadName] = useState('')
+  const [deleteVoice, setDeleteVoice] = useState<{ id: string; name: string }>()
   const [deleteModel, setDeleteModel] = useState('')
   const [modelsRevision, refreshModels] = useState(0)
   const [runtime, setRuntime] = useState<Record<string, string>>()
@@ -74,7 +75,7 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
     try {
       await request(path, method, data)
       refreshModels(value => value + 1)
-      if (method === 'DELETE') setDeleteModel('')
+      if (method === 'DELETE') { setDeleteModel(''); setDeleteVoice(undefined) }
     } catch (issue) { setError(String(issue instanceof Error ? issue.message : issue)) }
     finally { setBusy(false) }
   }
@@ -170,7 +171,21 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
       {tab === 'Models' && <>
         <div className="form-intro"><h3>Models and storage</h3><p>{models ? size(models.disk_free) + ' available on the models drive.' : 'Checking local model files…'}</p></div>
         {models?.ollama_error && <p className="notice" role="status">{models.ollama_error} Speech and face model status remains available.</p>}
-        {models?.assets.map(item => <div className="data-row" key={item.name}><span>{item.name}</span><span>{item.installed ? size(item.size) : 'Missing weights'}</span></div>)}
+        {models?.assets.map(item => <div className="data-row" key={item.name}>
+          <div>{item.name}{item.revision && <small className="model-revision">{item.license} · {item.revision.slice(0, 8)}</small>}</div>
+          <div>{item.installed ? size(item.size) : item.size ? 'Partial files · ' + size(item.size) : 'Missing weights'}
+            {item.id && hostControls && (item.installed || item.size ? <button type="button" className="danger" disabled={busy}
+              onClick={() => setDeleteVoice({ id: item.id!, name: item.name })}>Remove</button> :
+              <button type="button" className="secondary" disabled={busy || downloads.some(job => ['queued','downloading'].includes(job.stage))}
+                onClick={() => void modelAction('/model-jobs', 'POST', { name: 'voice:' + item.id })}>Install</button>)}
+          </div>
+        </div>)}
+        {deleteVoice && <div className="notice field-stack"><p>Remove the local weights for {deleteVoice.name}?</p>
+          <div className="actions">
+            <button type="button" className="danger" disabled={busy} onClick={() => void modelAction('/models/voice/' + deleteVoice.id, 'DELETE')}>Confirm removal</button>
+            <button type="button" className="secondary" onClick={() => setDeleteVoice(undefined)}>Keep model</button>
+          </div>
+        </div>}
         <label>Local Ollama endpoint <input type="url" maxLength={160} readOnly={!hostControls} value={form.ollama_url} onChange={event => set('ollama_url', event.target.value)}/></label>
         <label>Ollama model tag <input placeholder="e.g. qwen3.5:9b" value={downloadName} onChange={event => setDownloadName(event.target.value)} maxLength={150}/></label>
         <div className="actions"><button type="button" className="primary" disabled={busy || !downloadName.trim() || downloads.some(job => ['queued','downloading'].includes(job.stage))}
@@ -178,8 +193,8 @@ export function Settings({ preferences, onSave, measuredFps, firstAudioMs, hostC
         {downloads.map(job => <div key={job.id} className="job">
           <div className="job-head"><strong>{job.model}</strong><span className="status-tag">{job.stage}</span></div>
           <small>{job.status} · {size(job.downloaded)}{job.bytes_per_second > 0 && job.stage === 'downloading' ? ' · ' + size(job.bytes_per_second) + '/s average' : ''}</small>
-          {job.layer_total > 0 && job.stage === 'downloading' && <><progress max={job.layer_total} value={job.layer_done} aria-label="Current model layer download progress"/>
-            <small>Current layer · {Math.floor(job.layer_done / job.layer_total * 100)}%{job.bytes_per_second > 0 && ' · ~' + Math.ceil((job.layer_total - job.layer_done) / job.bytes_per_second) + 's at average speed'}</small></>}
+          {job.layer_total > 0 && job.stage === 'downloading' && <><progress max={job.layer_total} value={job.layer_done} aria-label={job.model.startsWith("voice:") ? "Voice checkpoint download progress" : "Current model layer download progress"}/>
+            <small>{job.model.startsWith("voice:") ? "Checkpoint" : "Current layer"} · {Math.floor(job.layer_done / job.layer_total * 100)}%{job.bytes_per_second > 0 && ' · ~' + Math.ceil((job.layer_total - job.layer_done) / job.bytes_per_second) + 's at average speed'}</small></>}
           {['queued','downloading'].includes(job.stage) && <button type="button" className="secondary" disabled={busy} onClick={() => void modelAction('/model-jobs/' + job.id + '/cancel', 'POST')}>Cancel download</button>}
           {['failed','cancelled'].includes(job.stage) && <button type="button" className="secondary" disabled={busy} onClick={() => void modelAction('/model-jobs', 'POST', { name: job.model })}>Retry download</button>}
         </div>)}

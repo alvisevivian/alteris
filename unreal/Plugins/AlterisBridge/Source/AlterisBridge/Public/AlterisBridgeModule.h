@@ -1,9 +1,11 @@
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Modules/ModuleManager.h"
 
 class USkeletalMeshComponent;
+class UMeshComponent;
 
 class FAlterisBridgeModule final : public IModuleInterface
 {
@@ -18,6 +20,10 @@ private:
     FTSTicker::FDelegateHandle Ticker;
     FDelegateHandle Screenshot;
     bool AwaitingFrame = false;
-    TWeakObjectPtr<USkeletalMeshComponent> Mouth;
+    TMap<FName, TWeakObjectPtr<USkeletalMeshComponent>> FaceMorphs;
+    TMap<FName, float> CurrentWeights;
+    TMap<FString, TWeakObjectPtr<UMeshComponent>> VisibleComponents;
+    bool UseWebRTC = false;
+    float CaptureElapsed = 0.f;
     bool CharacterFound = false;
 };

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -45,9 +45,18 @@ async def start(request: Request, profile: UUID, transport: Literal["jpeg", "web
         raise HTTPException(409, str(exc)) from exc
 
 
+Morph = Literal[
+    "jawOpen", "mouthClose", "mouthFunnel", "mouthPucker", "mouthStretchLeft", "mouthStretchRight",
+    "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight", "browInnerUp",
+    "browDownLeft", "browDownRight",
+]
+
+
 class ViewSample(BaseModel):
     jaw: float = Field(default=0, ge=0, le=1)
     include_image: bool = True
+    morphs: dict[Morph, Annotated[float, Field(ge=0, le=1)]] = Field(default_factory=dict)
+    hidden: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(default_factory=list, max_length=64)
 
 
 @router.post("/{session}/frame")
@@ -55,7 +64,7 @@ async def frame(request: Request, profile: UUID, session: UUID, body: ViewSample
     runtime = await authorized(request, profile)
     key = (str(profile), str(session))
     try:
-        pixels = runtime.frame(key, body.jaw, body.include_image)
+        pixels = runtime.frame(key, body.jaw, body.include_image, body.morphs, body.hidden)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except (RuntimeError, OSError) as exc:
@@ -63,6 +72,15 @@ async def frame(request: Request, profile: UUID, session: UUID, body: ViewSample
         raise HTTPException(503, str(exc)) from exc
     return Response(pixels, status_code=200 if pixels else 204, media_type="image/jpeg",
                     headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{session}/inspection")
+async def inspection(request: Request, profile: UUID, session: UUID):
+    runtime = await authorized(request, profile)
+    try:
+        return runtime.inspect((str(profile), str(session)))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.delete("/{session}", status_code=204)

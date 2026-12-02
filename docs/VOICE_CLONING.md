@@ -31,3 +31,5 @@ Select **Chatterbox Multilingual v2** in Voice Studio to clone the approved refe
 The API dispatch and dependency resolution can be checked in the cloud. Audio quality, GPU memory, and inference latency need Windows RTX 5090 validation.
 
 [Chatterbox source and license](https://github.com/resemble-ai/chatterbox) · [Installed model release](https://huggingface.co/ResembleAI/chatterbox/tree/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18)
+
+Settings → Models can install and remove the two optional Qwen 1.7B checkpoints. Installation downloads pinned files, displays measured byte progress and verifies checksums before publishing the local model directory. Use Cancel to discard an incomplete download. Chatterbox's separate Python and CUDA environment is installed through its PowerShell script.

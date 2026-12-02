@@ -1,3 +1,4 @@
+import { expressions, mouthShapes } from './faceMotion'
 import { useEffect, useState } from 'react'
 import { Avatar } from './Avatar'
 import { originalShape, shapeControls, type FaceShape } from './faceShape'
@@ -6,6 +7,7 @@ import { assetURL, request, type Preferences, type Profile } from './services/ap
 export function FaceEditor({ profile, version, settings, demo, onSave }: {
   profile: Profile; version: string; settings: Preferences; demo: boolean; onSave: (item: Profile) => void
 }) {
+  const [pose, setPose] = useState("neutral")
   const [history, setHistory] = useState<FaceShape[]>([])
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -34,10 +36,14 @@ export function FaceEditor({ profile, version, settings, demo, onSave }: {
     <div className="face-comparison">
       {profile.face_media_id && <img alt="Unedited reference" src={assetURL(profile.id, profile.face_media_id)}/>}
       <div className="avatar-preview"><Avatar profile={profile.id} version={version} shape={shape}
-        demo={demo} expression={settings.expression_intensity} reduced={settings.reduced_motion}
+        demo={demo} pose={() => expressions[pose] ?? mouthShapes[pose]} expression={settings.expression_intensity} reduced={settings.reduced_motion}
         brightness={settings.avatar_brightness} fps={settings.avatar_fps || 30} resolution={settings.avatar_resolution}
         head={settings.head_motion} eyes={settings.eye_motion} blink={settings.blinking}/></div>
     </div>
+    <label>Expression or mouth shape <select value={pose} onChange={event => setPose(event.target.value)}>
+      <optgroup label="Expressions">{Object.keys(expressions).map(name => <option key={name}>{name}</option>)}</optgroup>
+      <optgroup label="Rhubarb mouth shapes">{Object.keys(mouthShapes).map(name => <option key={name}>{name}</option>)}</optgroup>
+    </select></label>
     {error && <p role="alert">{error}</p>}
     {shape && <fieldset disabled={busy}><legend>Landmark deformation</legend>
       {(Object.keys(shapeControls) as (keyof FaceShape)[]).map(key =>

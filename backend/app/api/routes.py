@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.api.workspace import get_settings
 from app.engines.animation.lipsync import executable
-from app.engines.tts.catalog import REQUIRED
+from app.engines.tts.catalog import FOLDERS, QWEN_DOWNLOADS, REQUIRED
 from app.engines.llm.ollama import OllamaEngine
 
 router = APIRouter()
@@ -37,7 +37,12 @@ def engine_status(request):
         path = state.models_dir / folder
         installed = all((path / filename).is_file() and (path / filename).stat().st_size for filename in required)
         size = sum(file.stat().st_size for file in path.rglob("*") if file.is_file() and ".cache" not in file.parts)
-        assets.append({"name": name, "installed": installed, "size": size})
+        item = {"name": name, "installed": installed, "size": size}
+        key = next((key for key, directory in FOLDERS.items() if directory == folder), None)
+        if key in QWEN_DOWNLOADS:
+            source, revision = QWEN_DOWNLOADS[key]
+            item.update(id=key, source=source, revision=revision, license="Apache-2.0")
+        assets.append(item)
     path = state.chatterbox.weights
     size = sum(file.stat().st_size for file in path.glob("*") if file.is_file())
     assets.append({"name": "Chatterbox Multilingual v2", "installed": state.chatterbox.installed(), "size": size})

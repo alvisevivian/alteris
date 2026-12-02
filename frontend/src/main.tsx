@@ -1,3 +1,4 @@
+import { deliveryMotion, mouthShapes, type FaceMotion } from './faceMotion'
 import { prepareSpokenText, takeSpeechPart } from './voiceAudio'
 import { Cinematic } from './Cinematic'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -54,6 +55,7 @@ function App() {
   const responseAudio = useRef<AbortController | null>(null)
   const player = useRef<HTMLAudioElement>(null)
   const mouthCues = useRef<MouthCue[]>([])
+  const deliveryPose = useRef<FaceMotion>({})
   const audioContext = useRef<AudioContext | undefined>(undefined)
   const meter = useRef<AnalyserNode | undefined>(undefined)
   const samples = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512))
@@ -223,6 +225,7 @@ function App() {
     let buffer = ''
     let queue = Promise.resolve()
     let generation = Promise.resolve()
+    const voiceTuning = savedVoiceTuning(profile.id)
     const play = inCall && preferences.mode !== 'text' && profile.voice_approved
     const audioController = new AbortController()
     const audioSignal = audioController.signal
@@ -230,7 +233,7 @@ function App() {
     const enqueue = (value: string) => {
       const phrase = prepareSpokenText(value)
       if (!play || !phrase || audioSignal.aborted) return
-      const pendingAudio = generation.then(() => speech(profile.id, phrase.slice(0, 600), audioSignal, savedVoiceTuning(profile.id)))
+      const pendingAudio = generation.then(() => speech(profile.id, phrase.slice(0, 600), audioSignal, voiceTuning))
       generation = pendingAudio.then(() => {}, () => {})
       queue = queue.then(async () => {
         const blob = await pendingAudio
@@ -241,6 +244,7 @@ function App() {
         if (!audio) return
         const url = URL.createObjectURL(blob)
         mouthCues.current = []
+        deliveryPose.current = deliveryMotion(voiceTuning?.delivery)
         if (connection?.lip_sync) {
           void analyzeLipSync(blob, profile.language, audioSignal).then(result => {
             if (!audioSignal.aborted && audio.src === url) mouthCues.current = result.cues
@@ -361,17 +365,18 @@ function App() {
     void createThread().catch(issue => setError(describe(issue)))
   }
 
-  function speechLevel() {
-    if (!meter.current || player.current?.paused || mutedRef.current) return 0
+  function speechMotion(): FaceMotion {
+    if (!player.current || player.current.paused || player.current.ended || mutedRef.current) return {}
     if (mouthCues.current.length && player.current) {
       const time = player.current.currentTime
       const cue = mouthCues.current.find(item => item.start <= time && time < item.end)
-      if (cue) return ({ A: .05, B: .18, C: .45, D: .85, E: .65, F: .45, G: .12, H: .55, X: 0 } as Record<string, number>)[cue.value] ?? 0
+      if (cue) return { ...deliveryPose.current, ...mouthShapes[cue.value], jaw: mouthShapes[cue.value]?.jaw ?? 0 }
     }
+    if (!meter.current) return deliveryPose.current
     meter.current.getByteTimeDomainData(samples.current)
     let sum = 0
     for (const sample of samples.current) sum += ((sample - 128) / 128) ** 2
-    return Math.min(1, Math.sqrt(sum / samples.current.length) * 7)
+    return { ...deliveryPose.current, jaw: Math.min(1, Math.sqrt(sum / samples.current.length) * 7) }
   }
 
   const status = transcribing ? 'Transcribing' : mic ? 'Listening' : speaking ? 'Speaking' : pending ? 'Generating'
@@ -425,10 +430,10 @@ function App() {
                   if (!call) setError('Full screen is unavailable in this browser.')
                   else void call.catch(issue => setError(describe(issue)))
                 }}>{fullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button></div>
-              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} level={speechLevel}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} pose={speechMotion}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
                 fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
-                head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} level={speechLevel}/>: <div className="stage-center">
+                head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} pose={speechMotion}/>: <div className="stage-center">
                 <div className={'signal ' + (speaking || pending || mic ? 'active' : '')} aria-hidden="true">
                   {[12, 21, 33, 48, 65, 87, 67, 51, 37, 22, 12].map((height, index) => <i key={index} style={{ height, animationDelay: index * -65 + 'ms' }}/>)}
                 </div>

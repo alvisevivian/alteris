@@ -1,5 +1,8 @@
 #include "AlterisBridgeModule.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -21,9 +24,13 @@ void FAlterisBridgeModule::StartupModule()
     {
         return;
     }
-    Screenshot = UGameViewportClient::OnScreenshotCaptured().AddRaw(this, &FAlterisBridgeModule::Capture);
+    UseWebRTC = FPlatformMisc::GetEnvironmentVariable(TEXT("ALTERIS_PIXEL_STREAMING")) == TEXT("1");
+    if (!UseWebRTC)
+    {
+        Screenshot = UGameViewportClient::OnScreenshotCaptured().AddRaw(this, &FAlterisBridgeModule::Capture);
+    }
     Ticker = FTSTicker::GetCoreTicker().AddTicker(
-        FTickerDelegate::CreateRaw(this, &FAlterisBridgeModule::Tick), 0.125f);
+        FTickerDelegate::CreateRaw(this, &FAlterisBridgeModule::Tick), 0.02f);
 }
 
 bool FAlterisBridgeModule::Tick(float DeltaSeconds)
@@ -50,8 +57,62 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
                 if (const USkeletalMesh* Asset = Mesh->GetSkeletalMeshAsset())
                 {
                     CharacterFound = true;
-                    if (Asset->FindMorphTarget(FName(TEXT("jawOpen")))) Mouth = Mesh;
+                    static const FName Names[] = {
+                        TEXT("jawOpen"), TEXT("mouthClose"), TEXT("mouthFunnel"), TEXT("mouthPucker"),
+                        TEXT("mouthStretchLeft"), TEXT("mouthStretchRight"), TEXT("mouthSmileLeft"),
+                        TEXT("mouthSmileRight"), TEXT("mouthFrownLeft"), TEXT("mouthFrownRight"),
+                        TEXT("browInnerUp"), TEXT("browDownLeft"), TEXT("browDownRight"),
+                        TEXT("eyeBlinkLeft"), TEXT("eyeBlinkRight"),
+                    };
+                    for (const FName Name : Names)
+                    {
+                        if (Asset->FindMorphTarget(Name))
+                        {
+                            FaceMorphs.Add(Name, Mesh);
+                        }
+                    }
                 }
+            }
+            TArray<TSharedPtr<FJsonValue>> Layers;
+            TInlineComponentArray<UMeshComponent*> Components(Actors[0]);
+            for (UMeshComponent* Component : Components)
+            {
+                if (!Component->IsVisible())
+                {
+                    continue;
+                }
+                FString Name = Component->GetName();
+                VisibleComponents.Add(Name, Component);
+                TSharedRef<FJsonObject> Layer = MakeShared<FJsonObject>();
+                Layer->SetStringField(TEXT("id"), Name);
+                Layer->SetStringField(TEXT("type"), Component->GetClass()->GetName());
+                TArray<TSharedPtr<FJsonValue>> Slots;
+                for (const FName Slot : Component->GetMaterialSlotNames())
+                {
+                    Slots.Add(MakeShared<FJsonValueString>(Slot.ToString()));
+                }
+                Layer->SetArrayField(TEXT("material_slots"), Slots);
+                if (USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(Component))
+                {
+                    Layer->SetNumberField(TEXT("bones"), Skeletal->GetNumBones());
+                }
+                Layers.Add(MakeShared<FJsonValueObject>(Layer));
+            }
+            if (CharacterFound)
+            {
+                TSharedRef<FJsonObject> Inspection = MakeShared<FJsonObject>();
+                Inspection->SetArrayField(TEXT("components"), Layers);
+                TArray<TSharedPtr<FJsonValue>> Morphs;
+                for (const auto& Pair : FaceMorphs)
+                {
+                    Morphs.Add(MakeShared<FJsonValueString>(Pair.Key.ToString()));
+                }
+                Inspection->SetArrayField(TEXT("morph_targets"), Morphs);
+                FString Json;
+                const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+                FJsonSerializer::Serialize(Inspection, Writer);
+                FFileHelper::SaveStringToFile(Json, *FPaths::Combine(Directory, TEXT("stage.json")),
+                    FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
             }
         }
         if (!CharacterFound)
@@ -61,17 +122,61 @@ bool FAlterisBridgeModule::Tick(float DeltaSeconds)
             return false;
         }
     }
-    if (Mouth.IsValid())
+    FString PoseJson;
+    TSharedPtr<FJsonObject> Pose;
+    if (FFileHelper::LoadFileToString(PoseJson, *FPaths::Combine(Directory, TEXT("pose.json"))))
     {
-        FString Value;
-        if (FFileHelper::LoadFileToString(Value, *Control))
+        const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(PoseJson);
+        FJsonSerializer::Deserialize(Reader, Pose);
+    }
+    const float BlinkPhase = FMath::Fmod(World->GetTimeSeconds(), 4.7f);
+    const float Blink = FMath::Max(0.f, 1.f - FMath::Abs(BlinkPhase - 4.2f) / .11f);
+    for (const auto& Pair : FaceMorphs)
+    {
+        if (USkeletalMeshComponent* Mesh = Pair.Value.Get())
         {
-            Mouth->SetMorphTarget(FName(TEXT("jawOpen")), FMath::Clamp(FCString::Atof(*Value), 0.f, 1.f));
+            double Weight = 0.0;
+            if (Pair.Key == FName(TEXT("eyeBlinkLeft")) || Pair.Key == FName(TEXT("eyeBlinkRight")))
+            {
+                Weight = Blink;
+            }
+            else if (Pose.IsValid())
+            {
+                Pose->TryGetNumberField(Pair.Key.ToString(), Weight);
+            }
+            else if (Pair.Key == FName(TEXT("jawOpen")))
+            {
+                FString Value;
+                if (FFileHelper::LoadFileToString(Value, *Control))
+                {
+                    Weight = FCString::Atof(*Value);
+                }
+            }
+            float& Current = CurrentWeights.FindOrAdd(Pair.Key);
+            Current = FMath::FInterpTo(Current, FMath::Clamp(static_cast<float>(Weight), 0.f, 1.f), DeltaSeconds, 20.f);
+            Mesh->SetMorphTarget(Pair.Key, Current);
         }
     }
-    if (FPlatformMisc::GetEnvironmentVariable(TEXT("ALTERIS_PIXEL_STREAMING")) != TEXT("1")
-        && !FScreenshotRequest::IsScreenshotRequested())
+    const TArray<TSharedPtr<FJsonValue>>* Hidden = nullptr;
+    if (Pose.IsValid() && Pose->TryGetArrayField(TEXT("hidden"), Hidden))
     {
+        TSet<FString> Names;
+        for (const auto& Value : *Hidden)
+        {
+            Names.Add(Value->AsString());
+        }
+        for (const auto& Pair : VisibleComponents)
+        {
+            if (UMeshComponent* Component = Pair.Value.Get())
+            {
+                Component->SetVisibility(!Names.Contains(Pair.Key));
+            }
+        }
+    }
+    CaptureElapsed += DeltaSeconds;
+    if (!UseWebRTC && CaptureElapsed >= .125f && !FScreenshotRequest::IsScreenshotRequested())
+    {
+        CaptureElapsed = 0.f;
         AwaitingFrame = true;
         FScreenshotRequest::RequestScreenshot(false);
     }

@@ -25,3 +25,22 @@ async def test_loopback_signalling_endpoints(tmp_path):
             assert json.loads(await unreal.recv())["type"] == "identify"
     finally:
         await terminate(process)
+
+
+def test_cinematic_pose_writes_native_morph_weights(tmp_path):
+    from types import SimpleNamespace
+
+    from app.api.cinematic import ViewSample
+    from app.engines.animation.cinematic import CinematicRuntime
+
+    runtime = CinematicRuntime(tmp_path)
+    session = ("profile", "session")
+    runtime.session = session
+    runtime.folder = tmp_path
+    runtime.process = SimpleNamespace(returncode=None)
+    pose = ViewSample(jaw=.4, morphs={"mouthFunnel": .7}, hidden=["Hair"], include_image=False)
+    assert runtime.frame(session, pose.jaw, pose.include_image, pose.morphs, pose.hidden) is None
+    assert json.loads((tmp_path / "pose.json").read_text()) == {
+        "jawOpen": .4, "mouthFunnel": .7, "hidden": ["Hair"],
+    }
+    assert (tmp_path / "jaw.txt").read_text() == "0.4"

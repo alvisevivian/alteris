@@ -15,6 +15,10 @@ FOLDERS = {
     "base-1.7b": "qwen3-tts-1.7b",
     "design-1.7b": "qwen3-tts-design-1.7b",
 }
+QWEN_DOWNLOADS = {
+    "base-1.7b": ("Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3"),
+    "design-1.7b": ("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "5ecdb67327fd37bb2e042aab12ff7391903235d3"),
+}
 REQUIRED = ("config.json", "model.safetensors", "generation_config.json", "merges.txt",
             "vocab.json", "tokenizer_config.json", "preprocessor_config.json",
             "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors",

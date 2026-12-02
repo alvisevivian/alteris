@@ -134,9 +134,9 @@ export function savedVoiceTuning(profile: string): VoiceTuning | undefined {
   } catch { return undefined }
 }
 
-export async function cinematicFrame(path: string, jaw: number, signal: AbortSignal, includeImage = true) {
+export async function cinematicFrame(path: string, morphs: Record<string, number>, signal: AbortSignal, includeImage = true, hidden: string[] = []) {
   const response = await fetch(root + path, { method: 'POST', signal, cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jaw, include_image: includeImage }) })
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jaw: morphs.jawOpen, morphs, hidden, include_image: includeImage }) })
   if (!response.ok) throw await failure(response)
   return response.status === 204 ? undefined : response.blob()
 }

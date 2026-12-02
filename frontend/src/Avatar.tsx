@@ -1,3 +1,4 @@
+import type { FaceMotion } from './faceMotion'
 import { originalShape, type FaceShape } from './faceShape'
 import { useEffect, useRef, useState } from 'react'
 import { assetURL, request } from './services/api'
@@ -14,7 +15,7 @@ function shader(gl: WebGLRenderingContext, type: number, content: string) {
   return part
 }
 
-type Motion = { shape?: FaceShape; level: number; demo: boolean; fps: number; resolution: number; reduced: boolean;
+type Motion = { shape?: FaceShape; pose?: FaceMotion; level: number; demo: boolean; fps: number; resolution: number; reduced: boolean;
   expression: number; brightness: number; head: boolean; eyes: boolean; blink: boolean }
 
 const distance = (x: number, y: number, ax: number, ay: number, wx: number, wy: number) =>
@@ -66,6 +67,7 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
     right: distance(x, y, rightEye[0], rightEye[1], faceWidth * .13, faceWidth * .071),
   }))
   let frame = 0, last = 0, origin = 0, frames = 0, lastReport = 0, level = 0
+  let widthMotion = 0, corners = 0, brow = 0, closure = 0
   function loop(now: number) {
     frame = requestAnimationFrame(loop)
     const control = controls()
@@ -88,19 +90,25 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
     const yaw = (Math.sin(time * .71) * .06 + Math.sin(time * 1.32) * .021) * headMotion
     const pitch = Math.sin(time * .81) * .020 * headMotion
     const look = Math.sin(time * .95) * .009 * (control.eyes ? motion : 0)
-    const energy = control.demo ? Math.max(0, Math.sin(time * 12) * Math.sin(time * 2.7)) * .7 : control.level
-    level += (energy - level) * (1 - Math.exp(-delta * (energy > level ? 24 : 14)))
+    const pose = control.pose ?? {}
+    const energy = control.demo ? Math.max(0, Math.sin(time * 12) * Math.sin(time * 2.7)) * .7 : (pose.jaw ?? control.level)
+    const blend = 1 - Math.exp(-delta * 20)
+    level += (energy - level) * blend
+    widthMotion += (((pose.spread ?? 0) - (pose.round ?? 0)) - widthMotion) * blend
+    corners += (((pose.smile ?? 0) - (pose.frown ?? 0)) - corners) * blend
+    brow += ((pose.brow ?? 0) - brow) * blend
+    closure += ((pose.press ?? 0) - closure) * blend
     for (let i = 0; i < points.length; i++) {
       const [x, y, z] = points[i], w = weights[i]
-      const opening = level * w.lip * faceWidth * (y >= mouthY ? .075 : -.028)
-      const express = control.expression * w.lip * Math.abs(x - mouthX) * .125 * (control.demo ? 1 : .16 + level)
+      const opening = w.lip * faceWidth * (level * (y >= mouthY ? .075 : -.028) - closure * (y >= mouthY ? .013 : -.008))
+      const express = control.expression * w.lip * Math.abs(x - mouthX) * (.125 * (control.demo ? 1 : .16 + level) + corners * .45)
       const eye = w.left > w.right ? leftEye : rightEye
       const eyelid = Math.max(w.left, w.right)
       const editX = (x - nose[0]) * (.12 * shape.head + .22 * shape.jaw * w.jaw + .42 * shape.nose * w.nose)
         + (eye[0] - nose[0]) * .18 * eyelid * shape.eyes
       const editY = faceWidth * .09 * w.chin * shape.chin + (y - mouthY) * w.lip * shape.lips * .5
-      const newX = x + w.face * (editX + z * yaw + Math.sin(time * .7) * .006 * headMotion + eyelid * look * faceWidth)
-      const newY = y + w.face * (editY + opening - express - blink * eyelid * (y - eye[1]) * .84 + (x - nose[0]) * pitch)
+      const newX = x + w.face * (editX + (x - mouthX) * w.lip * .25 * widthMotion + z * yaw + Math.sin(time * .7) * .006 * headMotion + eyelid * look * faceWidth)
+      const newY = y + w.face * (editY - (y < eye[1] ? brow * eyelid * faceWidth * .06 : 0) + opening - express - blink * eyelid * (y - eye[1]) * .84 + (x - nose[0]) * pitch)
       const offset = i * 5
       data[offset] = (2 * newX - 1) * sx; data[offset + 1] = (1 - 2 * newY) * sy
       data[offset + 2] = x; data[offset + 3] = y; data[offset + 4] = inner.has(i) ? level * .45 : 0
@@ -125,15 +133,15 @@ function render(canvas: HTMLCanvasElement, mesh: Mesh, image: HTMLImageElement,
   }
 }
 
-export function Avatar({ profile, version, level, shape, demo = false, fps = 30, reduced = false, expression = .5,
+export function Avatar({ profile, version, level, pose, shape, demo = false, fps = 30, reduced = false, expression = .5,
   brightness = 1, resolution = 0, head = true, eyes = true, blink = true, onFps }: {
-  profile: string; version: string; level?: () => number; shape?: FaceShape
+  profile: string; version: string; level?: () => number; pose?: () => FaceMotion; shape?: FaceShape
   demo?: boolean; fps?: number; reduced?: boolean; expression?: number; brightness?: number; resolution?: number
   head?: boolean; eyes?: boolean; blink?: boolean; onFps?: (fps: number) => void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const control = useRef({ level, shape, demo, fps, reduced, expression, brightness, resolution, head, eyes, blink, onFps })
-  control.current = { level, shape, demo, fps, reduced, expression, brightness, resolution, head, eyes, blink, onFps }
+  const control = useRef({ level, pose, shape, demo, fps, reduced, expression, brightness, resolution, head, eyes, blink, onFps })
+  control.current = { level, pose, shape, demo, fps, reduced, expression, brightness, resolution, head, eyes, blink, onFps }
   const [status, setStatus] = useState('Loading reconstructed face…')
   const [measured, setMeasured] = useState(0)
   useEffect(() => {
@@ -152,7 +160,7 @@ export function Avatar({ profile, version, level, shape, demo = false, fps = 30,
         try {
           cleanup = render(node, mesh, image, () => {
             const current = control.current
-            return { ...current, level: current.level?.() ?? 0 }
+            return { ...current, pose: current.pose?.(), level: current.level?.() ?? 0 }
           }, fpsMeasured => { setMeasured(fpsMeasured); control.current.onFps?.(fpsMeasured) })
           setStatus('')
         } catch (issue) { failed(issue) }

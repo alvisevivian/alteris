@@ -84,18 +84,20 @@ class CinematicRuntime:
             shutil.rmtree(self.folder, ignore_errors=True)
             self.process = self.folder = self.session = self.watchdog = None
 
-    def frame(self, session, jaw, include_image=True):
+    def frame(self, session, jaw, include_image=True, morphs=None, hidden=None):
         if self.session != session:
             raise LookupError("The Unreal session ended.")
         self.touched = time.monotonic()
         if self.process.returncode is not None:
             raise RuntimeError(f"Unreal exited with code {self.process.returncode}.")
-        next_value = self.folder / "jaw.tmp"
-        next_value.write_text(str(jaw), encoding="ascii")
-        try:
-            next_value.replace(self.folder / "jaw.txt")
-        except PermissionError:
-            pass  # The runtime may be reading the previous sample on Windows.
+        pose = dict(morphs or {}, jawOpen=jaw, hidden=hidden or [])
+        for filename, content in (("jaw.txt", str(jaw)), ("pose.json", json.dumps(pose))):
+            next_value = self.folder / (filename + ".tmp")
+            next_value.write_text(content, encoding="ascii")
+            try:
+                next_value.replace(self.folder / filename)
+            except PermissionError:
+                pass  # The runtime may be reading the previous sample on Windows.
         error = self.folder / "error.txt"
         if error.is_file():
             raise RuntimeError(error.read_text(encoding="utf-8-sig"))
@@ -111,3 +113,14 @@ class CinematicRuntime:
             return path.read_bytes()
         except FileNotFoundError:
             return None
+
+    def inspect(self, session):
+        if self.session != session:
+            raise LookupError("The Unreal session ended.")
+        path = self.folder / "stage.json"
+        if path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8-sig"))
+            except json.JSONDecodeError:
+                return None
+        return None

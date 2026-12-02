@@ -291,7 +291,7 @@ export function Studio({ profiles, current, preferences, hostControls, voiceOnly
         {faceOnly && hostControls && selected?.consent_likeness && <ScanPanel key={id} profile={id} media={jobs}/>}
         {cinematic && <section><h3>Cinematic · Unreal Engine</h3>
           {cinematic.configured ? <><button className="secondary" onClick={() => setPreviewUnreal(v => !v)}>{previewUnreal ? 'Close Unreal preview' : 'Preview cooked stage'}</button>
-            {previewUnreal && <Cinematic key={id} profile={id}/>}</> : <small>{cinematic.detail}</small>}
+            {previewUnreal && <Cinematic key={id} profile={id} inspect/>}</> : <small>{cinematic.detail}</small>}
         </section>}
         {assets.length > 0 && <label>Saved Standard faces <select value={selected?.avatar_mesh_id ?? ''} disabled={busy}
           onChange={event => { const asset = event.target.value; void action(async () => onSave(await request<Profile>('/profiles/' + id + '/face-assets/' + asset, 'PUT'))) }}>
