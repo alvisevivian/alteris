@@ -16,7 +16,7 @@
 
 Alteris combines local Ollama chat, Whisper speech recognition, Qwen3-TTS voice cloning and a browser-rendered facial mesh. The call workspace offers streaming text, conversation history, microphone and camera controls, and a collapsible conversation panel. The workspace opens directly in the saved theme.
 
-Text-only skips speech and avatar rendering. Voice-only plays cloned speech during calls. Standard renders an approved avatar at a target of 30 FPS. Standard (high quality) uses the same facial model at higher browser pixel density and up to 60 FPS. Both visual modes can play an approved voice. The interface displays observed FPS, which depends on the client and viewport. Avatar settings include FPS, resolution, lighting and motion controls.
+Text-only shows the local conversation. Voice-only plays cloned speech. Standard uses the browser-rendered MediaPipe mesh and includes a higher quality preview mode. Cinematic displays a packaged Unreal Engine 5.6 character via local Pixel Streaming 2. Face Studio can show the matching scan, authoring, import and stage workflow. The runtime can switch among registered cooked maps. Select the face mode and speech model independently before a call.
 
 ## Quick start
 
@@ -54,11 +54,15 @@ Use **Settings → Models** to download, retry or remove optional Ollama tags. P
 
 Profiles, preferences, conversations, prepared references, voice previews and mesh assets persist under the local data directory. Duplicating a profile copies its text configuration. It requires fresh consent and media for the duplicate. Deleting a profile deletes its conversations and Studio assets.
 
+## Face Studio
+
+Open Face Studio to inspect and adjust a Standard mesh, switch between saved faces or start a local multiview scan. A completed Meshroom scan can be imported into Unreal Editor. For an entirely local reconstruction, Blender can fit it to an authorized and aligned rig template. The Epic workflow can use the same scan as input to MetaHuman Identity, with an Editor solve and the required Epic service for Auto-Rig. Package and bind Unreal maps once to use them from the browser. Controls for camera, light, mesh components, expressions and appearance are populated from the loaded stage. [Face capture and editing](docs/FACE_CAPTURE.md) · [Unreal authoring and Windows commands](docs/UNREAL_SETUP.md)
+
 ## Voice Studio
 
 Open **Voice Studio** in the top navigation. Use **Manage profile voices** to upload or record a voice reference, check the transcript, generate a preview and approve it on the existing profile. The voice is then available for both the call workspace and Voice Studio.
 
-**Text to speech** renders your script into a playable, downloadable WAV. The renderer handles long scripts in segments and joins them into one file. Pitch, speed and volume affect the exported audio. The advanced controls adjust Qwen’s sampling for new renders and replies. The Base 1.7B clone and VoiceDesign 1.7B models are optional. VoiceDesign generates a new voice from written direction. Approved expressive recordings can be selected as reference for a clone. Voice Studio displays waveforms for generated clips.
+**Text to speech** produces playable WAV files with waveforms, timing and GPU measurements where available. Qwen Base 0.6B and 1.7B and Chatterbox Multilingual v2 support authorized reference cloning. Chatterbox adds native emotion intensity and generation guidance. Select a recorded delivery or let Ollama select one from the profile's approved references during conversation. VoiceDesign 1.7B creates a new voice from written direction. **Settings → Models** installs or removes the optional Qwen models. Chatterbox uses a separate environment installed by its Windows script. [Voice setup and capabilities](docs/VOICE_CLONING.md)
 
 In **Voice chat**, leave **Auto-detect when I stop speaking** off to submit each turn with **Stop & send**. Turn it on to send after a short pause. After each spoken reply the microphone returns to listening. End the chat to release the microphone. The Conversation model option applies only to Voice Studio. Automatic uses the configured local model when installed and an available local conversation model otherwise. Microphone capture needs a secure browser context and permission.
 
@@ -66,7 +70,7 @@ In **Voice chat**, leave **Auto-detect when I stop speaking** off to submit each
 
 React and Vite serve a same-origin application through FastAPI. SQLite stores profiles, preferences, history and job states. PyAV uses FFmpeg libraries to decode and extract media. Whisper preprocesses and transcribes locally. Ollama streams assistant text to the browser. The browser requests cloned audio in sentence-sized segments, plays it locally and drives the WebGL avatar from the playback signal. MediaPipe derives a personalized face mesh and depth estimate from the selected reference, and WebGL applies local deformation and renders the texture.
 
-Qwen3-TTS uses the original project's voice-clone model and an NVIDIA CUDA build of PyTorch. The Face Landmarker is Google's MediaPipe model. Face reconstruction runs locally on CPU and animation runs in the client browser. The experimental Unreal 5.6 path can preview a manually prepared, packaged character stage on Windows. It requires the setup and validation described in [Unreal setup](docs/UNREAL_SETUP.md).
+Whisper, Ollama, Qwen and Chatterbox perform inference locally. The Unreal bridge starts the packaged renderer and supports camera, visibility, morph, and appearance controls when the authored assets expose them. Rhubarb supplies optional timing for mouth shapes. The optional local Audio2Face provider receives synthesized PCM WAV clips and streams the actor's synchronized audio and video over WebRTC after the documented stage setup. [Unreal architecture and installation](docs/UNREAL_SETUP.md)
 
 - [Qwen3-TTS source and technical documentation](https://github.com/QwenLM/Qwen3-TTS)
 - [faster-whisper implementation](https://github.com/SYSTRAN/faster-whisper)
@@ -75,7 +79,7 @@ Qwen3-TTS uses the original project's voice-clone model and an NVIDIA CUDA build
 
 ## Validation
 
-Measured on the RTX 5090 running driver 621.24 with PyTorch 2.8.0+cu128. These are spot measurements with synthetic media, not throughput guarantees:
+These measurements came from the earlier Standard and Qwen Base 0.6B pipeline on an RTX 5090 with driver 621.24 and PyTorch 2.8.0+cu128. The optional engines and updated runtime have separate validation requirements.
 
 | Operation | Measured result |
 | --- | --- |
@@ -90,7 +94,7 @@ Measured on the RTX 5090 running driver 621.24 with PyTorch 2.8.0+cu128. These a
 
 `pytest` checks profile/settings persistence, deletion, and private access. `npm test` checks immediate access on first load and refresh with both motion preferences. The synthetic live test exercised browser camera and microphone streams, real Whisper transcription, streaming replies, actual Qwen playback and interruption, and a 390 px layout. The local API test also exercised audio, PNG and MKV uploads, face frame and audio extraction, voice and avatar approval, and persisted chat. WebKit iPhone emulation passed the mobile layout, settings, call controls and WebGL avatar. Physical iPhone Safari through the public tunnel and every advertised media format still need independent validation.
 
-The facial engine is a front-facing textured mesh with estimated depth. It supports blinking, eye and head motion, and audio-driven mouth animation. It does not reconstruct the back of a head or infer phoneme-specific visemes. It is not a photorealistic multi-view Gaussian or MetaHuman reconstruction. Voice uses one selected reference and segment synthesis. Longer segments can arrive slower than playback. The microphone uses a manually started turn with an optional silence cutoff.
+The current Standard pipeline uses relative landmark depth and a frontal capture texture. Cinematic requires a prepared rig and cooked scene. Unreal packaging, optional CUDA voice models and GPU inference and streaming throughput require validation on the target machine. Offline scan-to-rig fitting was executed with synthetic data in Blender, including an FBX reimport and albedo transfer. The [technical audit](docs/TECHNICAL_AUDIT.md) records dependency and workflow choices.
 
 ## Hosting
 

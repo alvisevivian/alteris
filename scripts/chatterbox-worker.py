@@ -24,6 +24,7 @@ def main():
             language = request["language"]
             if language not in model.get_supported_languages():
                 raise ValueError(f"Chatterbox does not support the selected profile language: {language}.")
+            torch.cuda.reset_peak_memory_stats(0)
             options = request["options"]
             if reference_key != key:
                 with torch.inference_mode():
@@ -37,7 +38,8 @@ def main():
             if audio.size == 0:
                 raise RuntimeError("Chatterbox returned empty audio.")
             soundfile.write(request["output"], audio, model.sr, subtype="PCM_16")
-            result = {"audio_seconds": audio.size / model.sr, "device": "cuda:0"}
+            result = {"audio_seconds": audio.size / model.sr, "device": "cuda:0",
+                      "peak_vram_mb": round(torch.cuda.max_memory_allocated(0) / 1048576)}
         except Exception as exc:
             traceback.print_exc()
             result = {"error": str(exc)}

@@ -10,8 +10,8 @@ import { Avatar } from './Avatar'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { VoiceStudio } from './VoiceStudio'
-import { assetURL, analyzeLipSync, savedCinematicStage, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
-import type { CinematicStage, CinematicStatus, Health, Message, MouthCue, Preferences, Profile, Thread } from './services/api'
+import { assetURL, analyzeLipSync, cloneModelNames, defaultVoiceTuning, savedCinematicStage, savedVoiceTuning, health, request, speech, streamReply } from './services/api'
+import type { CinematicStage, CinematicStatus, CloneModel, Health, Message, MouthCue, Preferences, Profile, Thread } from './services/api'
 import { record } from './recording'
 import type { Recording } from './recording'
 import './styles/app.css'
@@ -21,7 +21,9 @@ const modes = { text: 'Text-only', voice: 'Voice-only', performance: 'Standard',
 
 function App() {
   const [preferences, setPreferences] = useState<Preferences>()
-  const [savingMode, setSavingMode] = useState(false)
+  const [sessionMode, setSessionMode] = useState<Preferences['mode']>()
+  const [voiceModel, setVoiceModel] = useState<CloneModel>()
+  const [voiceModels, setVoiceModels] = useState<Record<string, boolean>>({})
   const [access, setAccess] = useState({ shared: false, host_controls: true })
   const [connection, setConnection] = useState<Health>()
   const [cinematicStages, setCinematicStages] = useState<CinematicStage[]>([])
@@ -68,6 +70,21 @@ function App() {
   const timeline = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const profile = profiles.find(item => item.id === profileId)
+  const storedMode = profileId && localStorage.getItem('alteris:mode:' + profileId)
+  const profileMode = storedMode && Object.hasOwn(modes, storedMode) ? storedMode as Preferences['mode'] : undefined
+  const callMode = sessionMode ?? profileMode ?? preferences?.mode ?? 'text'
+  useEffect(() => {
+    setSessionMode(undefined)
+    setVoiceModel(undefined)
+  }, [profileId])
+  useEffect(() => {
+    if (modal) return
+    const controller = new AbortController()
+    void request<Record<string, boolean>>('/voice-models', 'GET', undefined, controller.signal).then(result => {
+      if (!controller.signal.aborted) setVoiceModels(result)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [modal])
   useEffect(() => {
     const controller = new AbortController()
     setCinematicStages([]); setCinematicStage("")
@@ -184,7 +201,7 @@ function App() {
 
   function startCall() {
     setError(''); setInCall(true)
-    if (preferences?.mode !== 'text') prepareCallAudio()
+    if (callMode !== 'text') prepareCallAudio()
   }
 
   function applyPreferences(saved: Preferences) {
@@ -192,14 +209,12 @@ function App() {
     setPreferences(saved)
   }
 
-  async function changeMode(mode: Preferences['mode']) {
-    if (!preferences || savingMode || mode === preferences.mode) return
-    setError(''); setSavingMode(true)
+  function changeMode(mode: Preferences['mode']) {
+    if (mode === callMode) return
+    setError('')
+    stopAudio()
+    setSessionMode(mode)
     if (inCall && mode !== 'text') prepareCallAudio()
-    try {
-      applyPreferences(await request<Preferences>('/settings/mode', 'PATCH', { mode }))
-    } catch (issue) { setError(describe(issue)) }
-    finally { setSavingMode(false) }
   }
 
   function endCall() {
@@ -208,6 +223,8 @@ function App() {
     liveMic.current?.cancel(); liveMic.current = undefined; setMic(undefined)
     liveCamera.current?.getTracks().forEach(track => track.stop()); liveCamera.current = undefined; setCamera(undefined)
     setInCall(false)
+    setSessionMode(undefined)
+    setVoiceModel(undefined)
   }
 
   function saveProfile(item: Profile) {
@@ -240,9 +257,10 @@ function App() {
     let buffer = ''
     let queue = Promise.resolve()
     let generation = Promise.resolve()
-    const voiceTuning = savedVoiceTuning(profile.id)
+    const preset = savedVoiceTuning(profile.id)
+    const voiceTuning = voiceModel ? { ...defaultVoiceTuning, ...preset, model: voiceModel } : preset
     let detectedDelivery: string | undefined
-    const play = inCall && preferences.mode !== 'text' && profile.voice_approved
+    const play = inCall && callMode !== 'text' && profile.voice_approved
     const audioController = new AbortController()
     const audioSignal = audioController.signal
     if (play) responseAudio.current = audioController
@@ -252,7 +270,7 @@ function App() {
       const tuning = voiceTuning && detectedDelivery ? { ...voiceTuning, delivery: detectedDelivery } : voiceTuning
       const pendingAudio = generation.then(async () => {
         const blob = await speech(profile.id, phrase, audioSignal, tuning)
-        const analyze = connection?.lip_sync && (showAvatar || preferences.mode === 'unreal')
+        const analyze = connection?.lip_sync && (showAvatar || callMode === 'unreal')
         const cues = analyze ? analyzeLipSync(blob, profile.language, audioSignal).catch(() => undefined) : undefined
         return { blob, cues }
       })
@@ -261,7 +279,7 @@ function App() {
         const { blob, cues } = await pendingAudio
         if (audioSignal.aborted || mutedRef.current) return
         setSpeaking(true)
-        if (preferences.mode === 'unreal' && await cinematicAudio.current?.playSpeech(blob, audioSignal, markAudio)) return
+        if (callMode === 'unreal' && await cinematicAudio.current?.playSpeech(blob, audioSignal, markAudio)) return
         if (audioSignal.aborted || mutedRef.current) return
         const audio = player.current
         if (!audio) return
@@ -404,8 +422,8 @@ function App() {
 
   const status = transcribing ? 'Transcribing' : mic ? 'Listening' : speaking ? 'Speaking' : pending ? 'Generating'
     : inCall ? 'In session' : 'Ready when you are'
-  const mode = preferences ? modes[preferences.mode] : 'Text-only'
-  const showAvatar = Boolean(inCall && profile?.face_approved && profile.avatar_mesh_id && ['cinematic', 'performance'].includes(preferences?.mode ?? ''))
+  const mode = modes[callMode]
+  const showAvatar = Boolean(inCall && profile?.face_approved && profile.avatar_mesh_id && ['cinematic', 'performance'].includes(callMode))
   const title = threads.find(item => item.id === thread)?.title ?? 'Conversation'
   return <>
     <main className="shell">
@@ -443,7 +461,7 @@ function App() {
             <section className="stage" aria-label="Call surface">
               <div className="stage-top"><label className="stage-pill stage-mode">
                 <span aria-hidden="true"><Circle size={6} fill="currentColor"/>{mode}<ChevronDown size={13}/></span>
-                <select aria-label="Experience mode" value={preferences?.mode ?? 'text'} disabled={!preferences || savingMode}
+                <select aria-label="Experience mode" value={callMode} disabled={!preferences}
                   onChange={event => void changeMode(event.target.value as Preferences['mode'])}>
                   {Object.entries(modes).map(([value, name]) => <option key={value} value={value} disabled={value === 'unreal' && !cinematicStages.length}>{name}</option>)}
                 </select>
@@ -453,18 +471,32 @@ function App() {
                   if (!call) setError('Full screen is unavailable in this browser.')
                   else void call.catch(issue => setError(describe(issue)))
                 }}>{fullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button></div>
-              {preferences?.mode === 'unreal' && !inCall && cinematicStages.length > 1 && <label className="cinematic-stage">Unreal character stage <select value={cinematicStage} onChange={event => setCinematicStage(event.target.value)}>
+              {profile && !inCall && <div className="session-engine-options">
+                {callMode !== 'text' && profile.voice_approved && Object.values(voiceModels).some(Boolean) &&
+                  <label>Speech model <select value={voiceModel ?? ''} onChange={event => {
+                    setVoiceModel((event.target.value || undefined) as CloneModel | undefined)
+                  }}>
+                    <option value="">Profile default</option>
+                    {Object.entries(cloneModelNames).map(([id, name]) =>
+                      <option key={id} value={id} disabled={!voiceModels[id]}>{name}</option>)}
+                  </select></label>}
+                {sessionMode && sessionMode !== profileMode && <button className="secondary" onClick={() => {
+                  localStorage.setItem('alteris:mode:' + profile.id, sessionMode)
+                  setSessionMode(undefined)
+                }}>Save mode for this profile</button>}
+              </div>}
+              {callMode === 'unreal' && !inCall && cinematicStages.length > 1 && <label className="cinematic-stage">Unreal character stage <select value={cinematicStage} onChange={event => setCinematicStage(event.target.value)}>
                 {cinematicStages.map(stage => <option key={stage.path} value={stage.path}>{stage.name}</option>)}
               </select></label>}
-              {inCall && profile && preferences?.mode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} stage={cinematicStage} pose={speechMotion} muted={muted} audioHandle={cinematicAudio} onFps={setMeasuredFps}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
-                fps={preferences?.avatar_fps || (preferences?.mode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
+              {inCall && profile && callMode === 'unreal' ? <Cinematic key={profile.id} profile={profile.id} stage={cinematicStage} pose={speechMotion} muted={muted} audioHandle={cinematicAudio} onFps={setMeasuredFps}/> : showAvatar && profile?.avatar_mesh_id ? <Avatar profile={profile.id} version={profile.avatar_mesh_id}
+                fps={preferences?.avatar_fps || (callMode === 'cinematic' ? 60 : 30)} reduced={preferences?.reduced_motion}
                 expression={preferences?.expression_intensity} brightness={preferences?.avatar_brightness} resolution={preferences?.avatar_resolution}
                 head={preferences?.head_motion} eyes={preferences?.eye_motion} blink={preferences?.blinking} onFps={setMeasuredFps} pose={speechMotion}/>: <div className="stage-center">
                 <div className={'signal ' + (speaking || pending || mic ? 'active' : '')} aria-hidden="true">
                   {[12, 21, 33, 48, 65, 87, 67, 51, 37, 22, 12].map((height, index) => <i key={index} style={{ height, animationDelay: index * -65 + 'ms' }}/>)}
                 </div>
                 <h2>{inCall ? status : profile ? 'Start a session' : 'Set up your first profile'}</h2>
-                <p>{!profile ? 'Set a name and instructions, then add authorized references.' : inCall && preferences?.mode !== 'text' && !profile.voice_approved
+                <p>{!profile ? 'Set a name and instructions, then add authorized references.' : inCall && callMode !== 'text' && !profile.voice_approved
                   ? 'Approve a generated voice in Profile Studio to hear responses.' : !inCall ? 'Start a call for audio controls, or send a message.' : 'Your conversation is processed on this computer.'}</p>
                 {!profile && <button className="stage-action" disabled={!preferences} onClick={() => setModal('studio')}>Open Profile Studio <ArrowUp size={15}/></button>}
               </div>}

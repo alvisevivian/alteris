@@ -308,3 +308,5 @@ progress, audio { max-width: 100% }
 .cinematic-audio { position: absolute; bottom: 3rem }
 
 .cinematic-stage { position: absolute; bottom: 3rem; z-index: 3; left: 1rem }
+
+.session-engine-options { position: absolute; z-index: 3; top: 4.5rem; left: 1rem; display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; max-width: calc(100% - 2rem) }

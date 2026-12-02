@@ -62,10 +62,15 @@ async def health(request: Request):
     config = await get_settings(request)
     llm = await OllamaEngine(config.ollama_url, config.model).readiness()
     local = engine_status(request)
+    voice_models = {
+        "base-0.6b": bool(local["packages"]["qwen-tts"] and local["assets"][1]["installed"]),
+        "base-1.7b": bool(local["packages"]["qwen-tts"] and local["assets"][2]["installed"]),
+        "chatterbox": request.app.state.chatterbox.installed(),
+    }
     return {"status": "ready" if llm.get("ready") else "degraded", "llm": llm,
             "animation_bridge": await request.app.state.bridge.readiness(),
             "speech_recognition": bool(local["packages"]["faster-whisper"] and local["assets"][0]["installed"]),
-            "voice_cloning": bool(local["packages"]["qwen-tts"] and local["assets"][1]["installed"]),
+            "voice_cloning": any(voice_models.values()), "voice_models": voice_models,
             "lip_sync": executable(request.app.state.data_dir).is_file()}
 
 

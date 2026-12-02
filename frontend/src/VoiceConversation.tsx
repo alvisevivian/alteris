@@ -212,7 +212,7 @@ export function VoiceConversation({ profile, preferences, tuning, health, model 
   const unavailable = health === null ? 'The local engines could not be reached.' : health && !model
     ? 'No installed local conversation model is available. Check Intelligence settings on the call page.'
     : health && !health.speech_recognition ? 'The local speech recognition model is unavailable.'
-    : health && !health.voice_cloning ? 'The local voice model is unavailable.' : ''
+    : health && !(health.voice_models?.[tuning.model ?? 'base-0.6b'] ?? health.voice_cloning) ? 'The local voice model is unavailable.' : ''
 
   return <section className="voice-panel voice-conversation" aria-labelledby="voice-chat-title">
     <div className="voice-panel-head">

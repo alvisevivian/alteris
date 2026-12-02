@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 import tempfile
@@ -182,7 +183,7 @@ async def speech(request: Request, key: UUID, body: Speech):
         folder = media_dir(request.app, str(key), style["media_id"])
         transcript = style["transcript"]
     output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
-    await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning)
+    metrics = await synthesize(request, body.text, folder / 'reference.wav', transcript, profile['language'], output, body.tuning)
     try:
         async with database(request) as db:
             current = await profile_by_id(db, key)
@@ -198,8 +199,13 @@ async def speech(request: Request, key: UUID, body: Speech):
     except BaseException:
         output.unlink(missing_ok=True)
         raise
-    return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
+    return audio_response(output, metrics)
+
+def audio_response(output, metrics):
+    return FileResponse(output, media_type="audio/wav",
+                        headers={"Cache-Control": "no-store", "X-Alteris-Audio-Metrics": json.dumps(metrics)},
                         background=BackgroundTask(output.unlink, missing_ok=True))
+
 
 @router.get("/voice-models")
 async def voice_models(request: Request):
@@ -217,9 +223,8 @@ class DesignedSpeech(BaseModel):
 @router.post("/voice-design/speech")
 async def design(request: Request, body: DesignedSpeech):
     output = request.app.state.data_dir / f"speech-{uuid4()}.wav"
-    await synthesize(request, body.text, None, "", body.language, output, body.tuning, body.direction)
-    return FileResponse(output, media_type="audio/wav", headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(output.unlink, missing_ok=True))
+    metrics = await synthesize(request, body.text, None, "", body.language, output, body.tuning, body.direction)
+    return audio_response(output, metrics)
 
 
 @router.post("/lip-sync")

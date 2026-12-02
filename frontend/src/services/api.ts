@@ -5,6 +5,7 @@ export type Health = {
   animation_bridge: { ready: boolean; error?: string }
   speech_recognition: boolean
   voice_cloning: boolean
+  voice_models?: Partial<Record<CloneModel, boolean>>
   lip_sync?: boolean
 }
 export type ProfileData = {
@@ -115,17 +116,38 @@ export const deliveries = ['neutral','calm','angry','happy','sad','excited','wor
 export type CloneModel = 'base-0.6b' | 'base-1.7b' | 'chatterbox'
 export type VoiceTuning = { auto_delivery?: boolean; delivery?: string; model?: CloneModel; exaggeration?: number; guidance?: number; max_pause_ms?: number; speed: number; pitch: number; volume_db: number; temperature: number; top_p: number; top_k: number; repetition_penalty: number }
 
-export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning) {
+export const cloneModelNames: Record<CloneModel, string> = {
+  'base-0.6b': 'Qwen Base 0.6B', 'base-1.7b': 'Qwen Base 1.7B', chatterbox: 'Chatterbox Multilingual v2',
+}
+
+export const defaultVoiceTuning: VoiceTuning = {
+  exaggeration: .5, guidance: .5, max_pause_ms: 0, speed: 1, pitch: 0,
+  volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
+}
+
+export type SpeechMetrics = {
+  latency_ms?: number; audio_seconds?: number; real_time_factor?: number; peak_vram_mb?: number; model?: string; device?: string
+}
+
+function readSpeechMetrics(response: Response, notify?: (metrics: SpeechMetrics) => void) {
+  const values = response.headers.get('X-Alteris-Audio-Metrics')
+  if (!notify || !values) return
+  try { notify(JSON.parse(values) as SpeechMetrics) } catch { /* Older servers may omit valid metrics. */ }
+}
+
+export async function speech(profile: string, text: string, signal: AbortSignal, tuning?: VoiceTuning, metrics?: (value: SpeechMetrics) => void) {
   const response = await fetch(root + '/profiles/' + profile + '/speech', { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, tuning }) })
   if (!response.ok) throw await failure(response)
+  readSpeechMetrics(response, metrics)
   return response.blob()
 }
 
-export async function designSpeech(text: string, direction: string, language: string, tuning: VoiceTuning, signal: AbortSignal) {
+export async function designSpeech(text: string, direction: string, language: string, tuning: VoiceTuning, signal: AbortSignal, metrics?: (value: SpeechMetrics) => void) {
   const response = await fetch(root + '/voice-design/speech', { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, direction, language, tuning }) })
   if (!response.ok) throw await failure(response)
+  readSpeechMetrics(response, metrics)
   return response.blob()
 }
 

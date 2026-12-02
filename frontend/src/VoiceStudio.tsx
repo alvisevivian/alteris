@@ -3,14 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, AudioLines, Download, FileAudio, Headphones, Mic, RotateCcw, Settings2, Square, X } from 'lucide-react'
 import { Studio } from './Studio'
 import { VoiceConversation } from './VoiceConversation'
-import { assetURL, deliveries, designSpeech, health, request, savedVoiceTuning, speech } from './services/api'
-import type { CloneModel, Health, Preferences, Profile, VoiceTuning } from './services/api'
+import { assetURL, cloneModelNames, defaultVoiceTuning as defaultTuning, deliveries, designSpeech, health, request, savedVoiceTuning, speech } from './services/api'
+import type { CloneModel, Health, Preferences, Profile, SpeechMetrics, VoiceTuning } from './services/api'
 import { joinWav, splitSpeech, waveDuration } from './voiceAudio'
 
 const MAX_TEXT = 3000
-const defaultTuning: VoiceTuning = {
-  exaggeration: .5, guidance: .5, max_pause_ms: 0, speed: 1, pitch: 0, volume_db: 0, temperature: .9, top_p: 1, top_k: 50, repetition_penalty: 1.05,
-}
 type VoiceChatModel = { name: string; size: number; capabilities?: string[] }
 
 type Control = {
@@ -50,9 +47,10 @@ export function VoiceStudio() {
   const [language, setLanguage] = useState('en')
   const [presetNotice, setPresetNotice] = useState('')
   const [text, setText] = useState('')
+  const [variations, setVariations] = useState(1)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<{ completed: number; total: number }>()
-  const [renders, setRenders] = useState<{ url: string; filename: string; model: string; elapsed: number; duration: number; settings: string }[]>([])
+  const [renders, setRenders] = useState<{ url: string; filename: string; model: string; elapsed: number; duration: number; settings: string; gpu?: number; inference?: number }[]>([])
   const [manage, setManage] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const active = useRef<AbortController | null>(null)
@@ -153,28 +151,37 @@ export function VoiceStudio() {
     const controller = new AbortController()
     active.current = controller
     setError('')
-    const started = performance.now()
     const parts = splitSpeech(text)
-    setProgress({ completed: 0, total: parts.length })
+    const total = parts.length * variations
+    setProgress({ completed: 0, total })
     try {
-      const clips: Blob[] = []
-      for (const part of parts) {
-        const clip = designing ? await designSpeech(part, direction, language, tuning, controller.signal)
-          : await speech(profile!.id, part, controller.signal, tuning)
+      for (let variation = 0; variation < variations; variation++) {
+        const started = performance.now()
+        const clips: Blob[] = []
+        const measurements: SpeechMetrics[] = []
+        const measure = (value: SpeechMetrics) => measurements.push(value)
+        for (const part of parts) {
+          const clip = designing ? await designSpeech(part, direction, language, tuning, controller.signal, measure)
+            : await speech(profile!.id, part, controller.signal, tuning, measure)
+          if (controller.signal.aborted) return
+          clips.push(clip)
+          setProgress({ completed: variation * parts.length + clips.length, total })
+        }
+        const result = await joinWav(clips)
+        const duration = await waveDuration(result)
         if (controller.signal.aborted) return
-        clips.push(clip)
-        setProgress({ completed: clips.length, total: parts.length })
+        const url = URL.createObjectURL(result)
+        generated.current.unshift(url)
+        if (generated.current.length > 4) URL.revokeObjectURL(generated.current.pop()!)
+        const label = designing ? 'designed' : profile!.name.replace(/[^\p{L}\p{N}-]+/gu, '-')
+        const filename = label + '-voice' + (variations > 1 ? '-' + (variation + 1) : '') + '.wav'
+        const settings = JSON.stringify({ ...tuning, ...(designing ? { direction, language } : { language: profile!.language }) })
+        const gpu = Math.max(0, ...measurements.map(item => item.peak_vram_mb ?? 0)) || undefined
+        const inference = measurements.length === clips.length && measurements.every(item => item.latency_ms !== undefined)
+          ? measurements.reduce((total, item) => total + item.latency_ms!, 0) / 1000 : undefined
+        setRenders(old => [{ url, filename, model: voiceModel, elapsed: (performance.now() - started) / 1000, duration,
+          settings, gpu, inference }, ...old].slice(0, 4))
       }
-      const result = await joinWav(clips)
-      if (controller.signal.aborted) return
-      const duration = await waveDuration(result)
-      if (controller.signal.aborted) return
-      const url = URL.createObjectURL(result)
-      generated.current.unshift(url)
-      if (generated.current.length > 4) URL.revokeObjectURL(generated.current.pop()!)
-      const filename = (designing ? 'designed' : profile!.name.replace(/[^\p{L}\p{N}-]+/gu, '-')) + '-voice.wav'
-      const settings = JSON.stringify({ ...tuning, ...(designing ? { direction, language } : { language: profile!.language }) })
-      setRenders(old => [{ url, filename, model: voiceModel, elapsed: (performance.now() - started) / 1000, duration, settings }, ...old].slice(0, 4))
 
     } catch (issue) { if (!controller.signal.aborted) setError(errorText(issue)) }
     finally {
@@ -238,6 +245,9 @@ export function VoiceStudio() {
             <div className="voice-script-actions">
               <small>{text.length} / {MAX_TEXT}</small>
               <div className="actions">
+                <label>Variations <select value={variations} disabled={Boolean(progress)} onChange={event => setVariations(+event.target.value)}>
+                  {[1, 2, 3, 4].map(count => <option key={count}>{count}</option>)}
+                </select></label>
                 {progress ? <button type="button" className="secondary" onClick={cancel}><Square size={15}/> Cancel</button> :
                   <button className="primary" disabled={!canRender || !text.trim()}><AudioLines size={17}/> Render voice</button>}
               </div>
@@ -248,7 +258,9 @@ export function VoiceStudio() {
             <span>{progress.completed} of {progress.total} audio segments rendered</span>
           </div>}
           {renders.map(audio => <div key={audio.url} className="voice-rendered">
-            <div><strong>Rendered audio</strong><small>{audio.model} · {audio.duration.toFixed(2)} s audio · {audio.elapsed.toFixed(2)} s elapsed · {(audio.elapsed / audio.duration).toFixed(2)}× elapsed/audio</small><details><summary>Applied settings</summary><code>{audio.settings}</code></details></div>
+            <div><strong>{audio.filename}</strong><small>{audio.model} · {audio.duration.toFixed(2)} s audio · {audio.elapsed.toFixed(2)} s elapsed · {(audio.elapsed / audio.duration).toFixed(2)}× elapsed/audio</small>{audio.inference !== undefined && <small>{audio.inference.toFixed(2)} s speech engine · {(audio.inference / audio.duration).toFixed(2)}× audio duration</small>}
+              {audio.gpu !== undefined && <small>{audio.gpu.toLocaleString()} MiB peak PyTorch allocation</small>}
+              <details><summary>Applied settings</summary><code>{audio.settings}</code></details></div>
             <Waveform url={audio.url}/><audio aria-label="Rendered audio preview" controls src={audio.url}/>
             <a className="secondary studio-link" href={audio.url} download={audio.filename}><Download size={16}/> Download WAV</a>
           </div>)}
@@ -265,7 +277,7 @@ export function VoiceStudio() {
             setDesign(id === 'design-1.7b')
             if (id !== 'design-1.7b') setTuning(old => ({ ...old, model: id as CloneModel }))
           }}>
-            {Object.entries({ 'base-0.6b': 'Qwen Base 0.6B · clone', 'base-1.7b': 'Qwen Base 1.7B · clone', chatterbox: 'Chatterbox Multilingual v2 · clone',
+            {Object.entries({ ...cloneModelNames,
               ...(mode === 'render' ? { 'design-1.7b': 'Qwen VoiceDesign 1.7B · original voice' } : {}) }).map(([id, name]) =>
               <option key={id} value={id} disabled={!available[id]}>{name}{available[id] ? '' : ' · weights missing'}</option>)}
           </select></label>

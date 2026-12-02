@@ -149,7 +149,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Alteris Local API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_credentials=True,
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Alteris-Audio-Metrics"])
 app.add_middleware(PrivateAccess)
 for router in (routes.router, workspace.router, media.router, voice.router, avatar.router, cinematic.router, scans.router, model_jobs.router):
     app.include_router(router, prefix="/api/v1")

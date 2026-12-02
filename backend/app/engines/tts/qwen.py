@@ -28,6 +28,7 @@ class QwenTTSEngine:
             selected = "design-1.7b" if direction else (tuning or VoiceTuning()).model
             if not installed(self.root, selected):
                 raise RuntimeError("Qwen3-TTS weights are missing.")
+            torch.cuda.reset_peak_memory_stats(0)
             if self.loaded != selected:
                 self.model = self.prompt = self.prompt_key = self.loaded = None
                 torch.cuda.empty_cache()
@@ -55,13 +56,14 @@ class QwenTTSEngine:
             if not len(waves[0]):
                 raise RuntimeError("The voice model returned empty audio.")
             audio = waves[0]
+            peak_vram = round(torch.cuda.max_memory_allocated(0) / 1048576)
         if tuning:
             audio = render_wave(audio, rate, tuning)
         soundfile.write(output, audio, rate, format='WAV', subtype='PCM_16')
         elapsed = time.perf_counter() - started
         duration = len(audio) / rate
         return {"latency_ms": round(elapsed * 1000), "audio_seconds": round(duration, 2),
-                "real_time_factor": round(elapsed / duration, 3), "device": "cuda:0", "model": selected}
+                "real_time_factor": round(elapsed / duration, 3), "device": "cuda:0", "model": selected, "peak_vram_mb": peak_vram}
 
     def unload(self):
         with self.lock:
